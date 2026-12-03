@@ -483,10 +483,7 @@ macOS, plus a Linux job for the platform-independent crates. See
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for
 the project layout, prerequisites, and the checks CI expects.
 
-## Acknowledgements
-
-Tile is inspired by [Rectangle](https://github.com/rxhanson/Rectangle) by Ryan
-Hanson. Tile is an independent Rust implementation.
+Tile is an independent Rust window manager.
 
 ## License
 
