@@ -390,6 +390,17 @@ impl Serialize for ActionTarget {
     }
 }
 
+/// How a vertical-center press on the `Maximize` key should be planned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerticalCenterStep {
+    /// Second press in a vertical-center hold: move to `CenterHalf` at the
+    /// first configured cycle size (or ½ when cycling is disabled).
+    Start,
+    /// Third or later press in a vertical-center hold: step to the next
+    /// distinct `CenterHalf` cycle size without wrapping.
+    Next,
+}
+
 /// A placement or display-move request delivered by a hotkey or the tray menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActionRequest {
@@ -402,6 +413,15 @@ pub struct ActionRequest {
     /// notice rather than staying silent like a hotkey. Menu clicks still cycle
     /// on repeats.
     pub from_menu: bool,
+    /// Modifier-hold generation from a hotkey backend when single-hold
+    /// composition is active for this press's modifier group. Two presses with
+    /// the same `Some(hold)` were made without releasing a modifier in between.
+    /// `None` for menu clicks, non-base-modifier hotkeys, or when hold tracking
+    /// is unavailable.
+    pub hold: Option<u64>,
+    /// Set by [`crate::CornerComposer`] when `Maximize` stepped into the
+    /// vertical-center axis (`Maximize → Center ½ → ⅔ → ⅓ → Maximize`).
+    pub vertical_center: Option<VerticalCenterStep>,
 }
 
 impl ActionRequest {
@@ -410,6 +430,28 @@ impl ActionRequest {
             target: target.into(),
             composed: true,
             from_menu: false,
+            hold: None,
+            vertical_center: None,
+        }
+    }
+
+    pub const fn vertical_center(step: VerticalCenterStep) -> Self {
+        Self {
+            target: ActionTarget::Action(WindowAction::CenterHalf),
+            composed: false,
+            from_menu: false,
+            hold: None,
+            vertical_center: Some(step),
+        }
+    }
+
+    pub const fn from_hotkey(action: WindowAction, hold: Option<u64>) -> Self {
+        Self {
+            target: ActionTarget::Action(action),
+            composed: false,
+            from_menu: false,
+            hold,
+            vertical_center: None,
         }
     }
 
@@ -418,6 +460,8 @@ impl ActionRequest {
             target: ActionTarget::Action(action),
             composed: false,
             from_menu: true,
+            hold: None,
+            vertical_center: None,
         }
     }
 }
@@ -428,6 +472,8 @@ impl From<WindowAction> for ActionRequest {
             target: ActionTarget::Action(action),
             composed: false,
             from_menu: false,
+            hold: None,
+            vertical_center: None,
         }
     }
 }
@@ -438,6 +484,8 @@ impl From<Corner> for ActionRequest {
             target: ActionTarget::Corner(corner),
             composed: false,
             from_menu: false,
+            hold: None,
+            vertical_center: None,
         }
     }
 }
@@ -448,6 +496,8 @@ impl From<ActionTarget> for ActionRequest {
             target,
             composed: false,
             from_menu: false,
+            hold: None,
+            vertical_center: None,
         }
     }
 }

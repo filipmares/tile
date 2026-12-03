@@ -480,13 +480,19 @@ body {
 
 .corner-hint {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 10px;
+  flex-direction: column;
+  gap: 6px;
   padding: 10px 14px;
   border-top: 1px solid var(--border);
   background: var(--bg);
   font-size: 12px;
+}
+
+.corner-hint__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
 }
 
 .corner-hint__label {

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 532" width="840" height="532" role="img" aria-label="Tile corner composition state diagram">
   <title>Tile corner composition state diagram</title>
-  <desc>Keep the base modifier held after pressing left or right arrow. Up and down step between Top corner, Full height, and Bottom corner while preserving width. Same side arrow cycles corner width, opposite arrow resets to the opposite full half, and pushing past top maximizes or past bottom restores and ends composition.</desc>
+  <desc>Keep the base modifier held after pressing left or right arrow. Up and down step between Top corner, Full height, and Bottom corner while preserving width. Same side arrow cycles corner width, opposite arrow resets to the opposite full half, pushing past top maximizes and continues into Center Column on further Up presses, and pushing past bottom restores and ends composition.</desc>
   <defs>
     <filter id="cc-dark-float" x="-18%" y="-18%" width="136%" height="146%">
       <feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.42"/>
@@ -162,7 +162,7 @@
     </g>
     <rect x="651.5" y="93.5" width="153" height="93" rx="4.5" fill="none" stroke="#3a5e97" stroke-width="1"/>
   </g>
-  <text x="728" y="208" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#a8b0bb">Ends composition</text>
+  <text x="728" y="208" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#a8b0bb">↑ again → Center column</text>
   <g>
     <rect x="520" y="415" width="26" height="22" rx="5" fill="#2563eb"/>
     <rect x="520.5" y="414.5" width="25" height="21" rx="5" fill="#3b82f6" stroke="#3b82f6" stroke-width="1"/>

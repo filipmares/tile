@@ -14,7 +14,8 @@ pub mod history;
 pub mod hotkey;
 
 pub use action::{
-    ActionRequest, ActionTarget, Corner, ParseActionError, ShortcutGroup, WindowAction,
+    ActionRequest, ActionTarget, Corner, ParseActionError, ShortcutGroup, VerticalCenterStep,
+    WindowAction,
 };
 pub use animation::{AnimationParams, Animator};
 pub use compose::CornerComposer;
@@ -65,6 +66,16 @@ pub struct Engine {
     pub config: Config,
     pub history: WindowHistory,
     cycle: Option<CycleState>,
+    composer: CornerComposer,
+}
+
+/// Snapshot of one window's history and cycle state so a tentative commit in a
+/// coalesced burst can be rolled back if the OS refuses to move the window.
+#[derive(Debug, Clone)]
+pub struct WindowRollback {
+    id: WindowId,
+    history_entry: history::SavedHistoryEntry,
+    cycle: Option<CycleState>,
 }
 
 /// The last cycle step Tile applied. Cycling continues only while the window
@@ -93,7 +104,78 @@ impl Engine {
             config,
             history: WindowHistory::new(),
             cycle: None,
+            composer: CornerComposer::new(),
         }
+    }
+
+    /// Captures one window's history and cycle state before a tentative commit
+    /// so [`Engine::restore_window`] can undo it if the OS move fails.
+    pub fn snapshot_window(&self, id: WindowId) -> WindowRollback {
+        WindowRollback {
+            id,
+            history_entry: self.history.snapshot(id),
+            cycle: self.cycle.clone(),
+        }
+    }
+
+    /// Restores a previously captured [`WindowRollback`] and clears any active
+    /// hold composition.
+    pub fn restore_window(&mut self, snapshot: WindowRollback) {
+        self.history.restore(snapshot.id, snapshot.history_entry);
+        self.cycle = snapshot.cycle;
+        self.composer.reset();
+    }
+
+    /// Clears any in-progress single-hold composition (for example when focus
+    /// is lost or shortcut settings change).
+    pub fn reset_composition(&mut self) {
+        self.composer.reset();
+    }
+
+    /// Resolves single-hold composition for `request` against `window` and
+    /// `screens`, advancing composition state.
+    ///
+    /// Requests carrying `hold: Some(_)` are fed through [`CornerComposer`]
+    /// keyed on `window.id`, so a focus change mid-hold automatically starts a
+    /// fresh sequence. Requests with `hold: None` (tray menu clicks,
+    /// non-base-modifier hotkeys, or direct calls) clear composition and pass
+    /// through unchanged.
+    pub fn resolve_request(
+        &mut self,
+        request: ActionRequest,
+        window: &WindowSnapshot,
+        screens: &[Screen],
+    ) -> ActionRequest {
+        if request.composed || request.vertical_center.is_some() {
+            if request.hold.is_none() {
+                self.composer.reset();
+            }
+            return request;
+        }
+        let Some(hold) = request.hold else {
+            self.composer.reset();
+            return request;
+        };
+        if self.config.compose_modifiers().is_none() {
+            self.composer.reset();
+            return ActionRequest {
+                hold: None,
+                ..request
+            };
+        }
+        let Some(action) = request.target.as_action() else {
+            self.composer.reset();
+            return ActionRequest {
+                hold: None,
+                ..request
+            };
+        };
+        let can_advance_center = action == WindowAction::Maximize
+            && self.composer.is_at_vertical_center(hold, window.id)
+            && Screen::best_match(screens, &window.frame)
+                .is_some_and(|screen| self.next_vertical_center_rect(window, screen).is_some());
+        self.composer
+            .press_hold(action, Some(hold), window.id, can_advance_center)
     }
 
     /// Computes the [`Plan`] for applying `action` to `window`.
@@ -113,12 +195,104 @@ impl Engine {
         window: &WindowSnapshot,
         screens: &[Screen],
     ) -> Plan {
+        if let Some(step) = request.vertical_center {
+            return self.plan_vertical_center(step, window, screens);
+        }
         if request.composed {
             if let Some(plan) = self.plan_composed(request.target, window, screens) {
                 return plan;
             }
         }
         self.plan_target(request.target, window, screens)
+    }
+
+    /// Plans a vertical-center step (`CenterHalf` entered via `Base: ↑, ↑`).
+    fn plan_vertical_center(
+        &self,
+        step: VerticalCenterStep,
+        window: &WindowSnapshot,
+        screens: &[Screen],
+    ) -> Plan {
+        let Some(screen) = Screen::best_match(screens, &window.frame) else {
+            return Plan::NoOp(NoOpReason::NoScreen);
+        };
+        let rect = match step {
+            VerticalCenterStep::Start => self.vertical_center_start_rect(screen),
+            VerticalCenterStep::Next => self.next_vertical_center_rect(window, screen),
+        };
+        let Some(target) = rect else {
+            return Plan::NoOp(NoOpReason::AlreadyInPosition);
+        };
+        if target.approx_eq(&window.frame, POSITION_TOLERANCE) {
+            Plan::NoOp(NoOpReason::AlreadyInPosition)
+        } else {
+            Plan::Move {
+                id: window.id,
+                target,
+                recenter: true,
+            }
+        }
+    }
+
+    fn vertical_center_rects(&self, screen: &Screen) -> Vec<Rect> {
+        if self.config.cycles_sizes() {
+            self.config
+                .cycle_sizes()
+                .iter()
+                .filter_map(|size| {
+                    WindowAction::CenterHalf.cycle_rect(
+                        screen.work_area,
+                        &self.config.gaps,
+                        screen.is_primary,
+                        size.fraction(),
+                    )
+                })
+                .collect()
+        } else {
+            WindowAction::CenterHalf
+                .target_rect(screen.work_area, &self.config.gaps, screen.is_primary)
+                .into_iter()
+                .collect()
+        }
+    }
+
+    fn vertical_center_start_rect(&self, screen: &Screen) -> Option<Rect> {
+        self.vertical_center_rects(screen).into_iter().next()
+    }
+
+    /// Next strictly-later distinct `CenterHalf` cycle rectangle on the
+    /// vertical center axis without wrapping around `cycle_sizes`. Returns
+    /// `None` once no later distinct size remains, signalling the composer to
+    /// loop back to `Maximize`.
+    fn next_vertical_center_rect(&self, window: &WindowSnapshot, screen: &Screen) -> Option<Rect> {
+        if !self.config.cycles_sizes() {
+            return None;
+        }
+        let rects = self.vertical_center_rects(screen);
+        if rects.is_empty() {
+            return None;
+        }
+        let current = self
+            .active_cycle(ActionTarget::Action(WindowAction::CenterHalf), window)
+            .and_then(|state| {
+                rects
+                    .iter()
+                    .position(|r| r.approx_eq(&state.planned, APPLIED_TOLERANCE))
+            })
+            .or_else(|| {
+                rects
+                    .iter()
+                    .position(|r| r.approx_eq(&window.frame, APPLIED_TOLERANCE))
+            });
+        let start = match current {
+            Some(i) => i + 1,
+            None => 0,
+        };
+        rects
+            .get(start..)?
+            .iter()
+            .copied()
+            .find(|r| !r.approx_eq(&window.frame, APPLIED_TOLERANCE))
     }
 
     /// A vertical step composed on a side (`Top ↔ Full ↔ Bottom`), keeping the
@@ -487,7 +661,7 @@ mod tests {
         win: &mut WindowSnapshot,
         screens: &[Screen],
     ) -> Rect {
-        let req = req.into();
+        let req = engine.resolve_request(req.into(), win, screens);
         match engine.plan_request(req, win, screens) {
             Plan::Move { target, .. } => {
                 engine.commit(req.target, win, target, target);
@@ -496,6 +670,23 @@ mod tests {
             }
             other => panic!("expected Move, got {other:?}"),
         }
+    }
+
+    fn press_hotkey(
+        engine: &mut Engine,
+        action: WindowAction,
+        hold: u64,
+        win: &mut WindowSnapshot,
+        screens: &[Screen],
+    ) -> (ActionTarget, Plan) {
+        let req =
+            engine.resolve_request(ActionRequest::from_hotkey(action, Some(hold)), win, screens);
+        let plan = engine.plan_request(req, win, screens);
+        if let Plan::Move { target, .. } = plan {
+            engine.commit(req.target, win, target, target);
+            win.frame = target;
+        }
+        (req.target, plan)
     }
 
     #[test]
@@ -545,29 +736,386 @@ mod tests {
     #[test]
     fn corner_composition_preserves_width_and_cycles_corner() {
         let mut engine = Engine::default();
-        let mut composer = CornerComposer::with_base_modifiers(engine.config.compose_modifiers());
         let screens = [screen()];
         let mut win = window();
-        let hk = |key| Hotkey::new(BASE_MODIFIERS, key);
 
         // Left -> Left (⅔) -> Up (TopLeft at ⅔) -> Left (cycles TopLeft to ⅓) -> Down (Left at ⅓).
-        let r1 = composer.press(hk(KeyCode::Left), WindowAction::LeftHalf, 1);
-        apply(&mut engine, r1, &mut win, &screens);
-        let r2 = composer.press(hk(KeyCode::Left), WindowAction::LeftHalf, 1);
-        let left_two_thirds = apply(&mut engine, r2, &mut win, &screens);
+        apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(1)),
+            &mut win,
+            &screens,
+        );
+        let left_two_thirds = apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(1)),
+            &mut win,
+            &screens,
+        );
         assert_eq!(left_two_thirds, Rect::new(0.0, 0.0, 1280.0, 1040.0));
 
-        let r3 = composer.press(hk(KeyCode::Up), WindowAction::Maximize, 1);
-        let top_left_two_thirds = apply(&mut engine, r3, &mut win, &screens);
+        let top_left_two_thirds = apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+            &mut win,
+            &screens,
+        );
         assert_eq!(top_left_two_thirds, Rect::new(0.0, 0.0, 1280.0, 520.0));
 
-        let r4 = composer.press(hk(KeyCode::Left), WindowAction::LeftHalf, 1);
-        let top_left_third = apply(&mut engine, r4, &mut win, &screens);
+        let top_left_third = apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(1)),
+            &mut win,
+            &screens,
+        );
         assert_eq!(top_left_third, Rect::new(0.0, 0.0, 640.0, 520.0));
 
-        let r5 = composer.press(hk(KeyCode::Down), WindowAction::Restore, 1);
-        let left_third = apply(&mut engine, r5, &mut win, &screens);
+        let left_third = apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Restore, Some(1)),
+            &mut win,
+            &screens,
+        );
         assert_eq!(left_third, Rect::new(0.0, 0.0, 640.0, 1040.0));
+    }
+
+    #[test]
+    fn vertical_center_axis_loops_through_maximize_across_cycle_modes() {
+        let screens = [screen()];
+        let full = Rect::new(0.0, 0.0, 1920.0, 1040.0);
+
+        // Default [½, ⅔, ⅓]: Max -> ½ -> ⅔ -> ⅓ -> Max -> ½.
+        let mut engine = Engine::default();
+        let mut win = window();
+        let seq: Vec<Rect> = (0..6)
+            .map(|_| {
+                apply(
+                    &mut engine,
+                    ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+                    &mut win,
+                    &screens,
+                )
+            })
+            .collect();
+        assert_eq!(
+            seq,
+            vec![
+                full,
+                Rect::new(480.0, 0.0, 960.0, 1040.0),
+                Rect::new(320.0, 0.0, 1280.0, 1040.0),
+                Rect::new(640.0, 0.0, 640.0, 1040.0),
+                full,
+                Rect::new(480.0, 0.0, 960.0, 1040.0),
+            ]
+        );
+
+        // Releasing Base modifier starts fresh at Maximize even from Center ½.
+        let fresh = apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(2)),
+            &mut win,
+            &screens,
+        );
+        assert_eq!(fresh, full);
+
+        // Fresh hold while already Maximized is NoOp on press 1, then Center ½ on press 2.
+        let (t1, p1) = press_hotkey(&mut engine, WindowAction::Maximize, 3, &mut win, &screens);
+        assert_eq!(t1, WindowAction::Maximize.into());
+        assert_eq!(p1, Plan::NoOp(NoOpReason::AlreadyInPosition));
+        let (t2, p2) = press_hotkey(&mut engine, WindowAction::Maximize, 3, &mut win, &screens);
+        assert_eq!(t2, WindowAction::CenterHalf.into());
+        assert_eq!(
+            p2,
+            Plan::Move {
+                id: win.id,
+                target: Rect::new(480.0, 0.0, 960.0, 1040.0),
+                recenter: true,
+            }
+        );
+
+        // All 5 sizes [½, ⅔, ¾, ¼, ⅓]: Max -> ½ -> ⅔ -> ¾ -> ¼ -> ⅓ -> Max -> ½.
+        let mut engine = Engine::default();
+        engine.config.cycle_sizes = CycleSize::ALL.to_vec();
+        engine.config.normalize();
+        let mut win = window();
+        let widths: Vec<f64> = (0..8)
+            .map(|_| {
+                apply(
+                    &mut engine,
+                    ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+                    &mut win,
+                    &screens,
+                )
+                .width
+            })
+            .collect();
+        assert_eq!(
+            widths,
+            vec![1920.0, 960.0, 1280.0, 1440.0, 480.0, 640.0, 1920.0, 960.0]
+        );
+
+        // DoNothing mode toggles cleanly: Max -> Center ½ -> Max -> Center ½.
+        let mut engine = Engine::default();
+        engine.config.subsequent_execution_mode = SubsequentExecutionMode::DoNothing;
+        let mut win = window();
+        let widths: Vec<f64> = (0..4)
+            .map(|_| {
+                apply(
+                    &mut engine,
+                    ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+                    &mut win,
+                    &screens,
+                )
+                .width
+            })
+            .collect();
+        assert_eq!(widths, vec![1920.0, 960.0, 1920.0, 960.0]);
+
+        // Empty cycle_sizes also toggles Max <-> Center ½ cleanly.
+        let mut engine = Engine::default();
+        engine.config.cycle_sizes.clear();
+        let mut win = window();
+        let widths: Vec<f64> = (0..4)
+            .map(|_| {
+                apply(
+                    &mut engine,
+                    ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+                    &mut win,
+                    &screens,
+                )
+                .width
+            })
+            .collect();
+        assert_eq!(widths, vec![1920.0, 960.0, 1920.0, 960.0]);
+    }
+
+    #[test]
+    fn vertical_center_axis_skips_clamped_duplicates_and_wraps_to_maximize() {
+        let screens = [screen()];
+        let apply_clamped =
+            |engine: &mut Engine, win: &mut WindowSnapshot, min_w: f64| -> (ActionTarget, Rect) {
+                let req = engine.resolve_request(
+                    ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+                    win,
+                    &screens,
+                );
+                let (target, recenter) = match engine.plan_request(req, win, &screens) {
+                    Plan::Move {
+                        target, recenter, ..
+                    } => (target, recenter),
+                    other => panic!("expected Move, got {other:?}"),
+                };
+                let clamped = Rect::new(target.x, target.y, target.width.max(min_w), target.height);
+                let actual = if recenter {
+                    clamped
+                        .recentered_horizontally(screens[0].work_area)
+                        .unwrap_or(clamped)
+                } else {
+                    clamped
+                };
+                engine.commit(req.target, win, target, actual);
+                win.frame = actual;
+                (req.target, actual)
+            };
+
+        // All 5 sizes with min_w=640 (equals ⅓): ¼ (480) clamps to 640, so the
+        // next press skips ⅓ (identical 640 frame) and wraps directly to Maximize.
+        let mut engine = Engine::default();
+        engine.config.cycle_sizes = CycleSize::ALL.to_vec();
+        engine.config.normalize();
+        let mut win = window();
+        let steps: Vec<(ActionTarget, f64)> = (0..7)
+            .map(|_| {
+                let (target, actual) = apply_clamped(&mut engine, &mut win, 640.0);
+                (target, actual.width)
+            })
+            .collect();
+        assert_eq!(
+            steps,
+            vec![
+                (WindowAction::Maximize.into(), 1920.0),
+                (WindowAction::CenterHalf.into(), 960.0),
+                (WindowAction::CenterHalf.into(), 1280.0),
+                (WindowAction::CenterHalf.into(), 1440.0),
+                (WindowAction::CenterHalf.into(), 640.0), // ¼ clamped to 640
+                (WindowAction::Maximize.into(), 1920.0),  // ⅓ skipped -> wrapped to Max
+                (WindowAction::CenterHalf.into(), 960.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn third_up_from_side_lands_in_center_and_bottom_left_walks_up_through_it() {
+        let screens = [screen()];
+        let full = Rect::new(0.0, 0.0, 1920.0, 1040.0);
+        let mut engine = Engine::default();
+        let mut win = window();
+
+        // Left -> Up (TopLeft) -> Up (Maximize) -> Up (Center ½) -> Up (Center ⅔) -> Up (Center ⅓) -> Up (Maximize).
+        assert_eq!(
+            apply(
+                &mut engine,
+                ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(1)),
+                &mut win,
+                &screens
+            ),
+            Rect::new(0.0, 0.0, 960.0, 1040.0)
+        );
+        let ups: Vec<Rect> = (0..6)
+            .map(|_| {
+                apply(
+                    &mut engine,
+                    ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+                    &mut win,
+                    &screens,
+                )
+            })
+            .collect();
+        assert_eq!(
+            ups,
+            vec![
+                Rect::new(0.0, 0.0, 960.0, 520.0),     // TopLeft
+                full,                                  // Maximize
+                Rect::new(480.0, 0.0, 960.0, 1040.0),  // Center ½
+                Rect::new(320.0, 0.0, 1280.0, 1040.0), // Center ⅔
+                Rect::new(640.0, 0.0, 640.0, 1040.0),  // Center ⅓
+                full,                                  // Maximize again
+            ]
+        );
+
+        // From BottomLeft: Up -> Full Left -> Up -> TopLeft -> Up -> Max -> Up -> Center ½.
+        apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(2)),
+            &mut win,
+            &screens,
+        );
+        assert_eq!(
+            apply(
+                &mut engine,
+                ActionRequest::from_hotkey(WindowAction::Restore, Some(2)),
+                &mut win,
+                &screens
+            ),
+            Rect::new(0.0, 520.0, 960.0, 520.0)
+        );
+        let walk: Vec<Rect> = (0..4)
+            .map(|_| {
+                apply(
+                    &mut engine,
+                    ActionRequest::from_hotkey(WindowAction::Maximize, Some(2)),
+                    &mut win,
+                    &screens,
+                )
+            })
+            .collect();
+        assert_eq!(
+            walk,
+            vec![
+                Rect::new(0.0, 0.0, 960.0, 1040.0),
+                Rect::new(0.0, 0.0, 960.0, 520.0),
+                full,
+                Rect::new(480.0, 0.0, 960.0, 1040.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn vertical_center_restore_and_side_escape_and_focus_switch_and_direct_center() {
+        let screens = [screen()];
+        let original = window().frame;
+        let mut engine = Engine::default();
+        let mut win_a = window();
+
+        // Up -> Up (Center ½) -> Down restores original pre-Tile frame and ends composition.
+        apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+            &mut win_a,
+            &screens,
+        );
+        apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+            &mut win_a,
+            &screens,
+        );
+        assert_eq!(
+            apply(
+                &mut engine,
+                ActionRequest::from_hotkey(WindowAction::Restore, Some(1)),
+                &mut win_a,
+                &screens
+            ),
+            original
+        );
+
+        // Up -> Left snaps to LeftHalf and allows Up -> TopLeft in the same hold.
+        apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(2)),
+            &mut win_a,
+            &screens,
+        );
+        assert_eq!(
+            apply(
+                &mut engine,
+                ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(2)),
+                &mut win_a,
+                &screens
+            ),
+            Rect::new(0.0, 0.0, 960.0, 1040.0)
+        );
+        assert_eq!(
+            apply(
+                &mut engine,
+                ActionRequest::from_hotkey(WindowAction::Maximize, Some(2)),
+                &mut win_a,
+                &screens
+            ),
+            Rect::new(0.0, 0.0, 960.0, 520.0)
+        );
+
+        // Focus switch mid-hold: Window B gets plain Maximize instead of Center ½.
+        let mut win_b = WindowSnapshot {
+            id: 2,
+            frame: Rect::new(200.0, 150.0, 700.0, 500.0),
+        };
+        apply(
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(3)),
+            &mut win_a,
+            &screens,
+        );
+        let (target_b, plan_b) =
+            press_hotkey(&mut engine, WindowAction::Maximize, 3, &mut win_b, &screens);
+        assert_eq!(target_b, WindowAction::Maximize.into());
+        assert_eq!(
+            plan_b,
+            Plan::Move {
+                id: 2,
+                target: Rect::new(0.0, 0.0, 1920.0, 1040.0),
+                recenter: false,
+            }
+        );
+
+        // Direct non-composed CenterHalf (tray menu or explicit custom key) cycles ½ -> ⅔ -> ⅓ -> ½ without Maximize.
+        let mut win_c = WindowSnapshot {
+            id: 3,
+            frame: original,
+        };
+        let widths: Vec<f64> = (0..4)
+            .map(|_| {
+                apply(
+                    &mut engine,
+                    ActionRequest::from_menu(WindowAction::CenterHalf),
+                    &mut win_c,
+                    &screens,
+                )
+                .width
+            })
+            .collect();
+        assert_eq!(widths, vec![960.0, 1280.0, 640.0, 960.0]);
     }
 
     #[test]

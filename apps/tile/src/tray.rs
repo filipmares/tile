@@ -662,6 +662,8 @@ mod tests {
             );
         }
         assert_eq!(item_text("Left", None), "Left");
+        assert_eq!(item_text("Center Column", None), "Center Column");
+        assert_eq!(native_accelerator(None), None);
     }
 
     #[test]

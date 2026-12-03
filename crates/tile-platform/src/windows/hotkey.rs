@@ -28,7 +28,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use tile_core::{ActionRequest, CornerComposer, Hotkey, KeyCode, Modifiers, WindowAction};
+use tile_core::{ActionRequest, Hotkey, KeyCode, Modifiers, WindowAction};
 
 use windows::core::{w, HRESULT, PCWSTR};
 use windows::Win32::Foundation::{
@@ -137,31 +137,28 @@ struct HookDispatch {
 
 thread_local! {
     static HOOK_DISPATCH: RefCell<Option<HookDispatch>> = const { RefCell::new(None) };
-    static COMPOSER: RefCell<CornerComposer> = RefCell::new(CornerComposer::new());
+    /// Configured base modifier currently active for single-hold composition.
+    /// Only populated while a keyboard hook is live to advance `MODIFIER_RELEASES`.
+    static LIVE_COMPOSE_MODIFIERS: Cell<Option<Modifiers>> = const { Cell::new(None) };
     static DISPLAY_STATE: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
 /// Counts modifier key releases seen by the hook. Two presses with the same
-/// count were made in one hold of the modifiers, which is what corner
-/// composition keys on.
+/// count were made in one hold of the modifiers, which is what single-hold
+/// corner and vertical-center composition keys on.
 static MODIFIER_RELEASES: AtomicU64 = AtomicU64::new(0);
 
-/// The request a press of `hotkey` sends, composing a corner when it follows
-/// a side arrow in the same hold. Runs on the owner thread and never blocks:
-/// if the composer is busy the press is sent as it is.
-fn compose_request(hotkey: Option<Hotkey>, action: WindowAction) -> ActionRequest {
-    let Some(hotkey) = hotkey else {
-        return action.into();
+/// Builds the [`ActionRequest`] for a hotkey press, tagging it with the
+/// current hold generation when single-hold composition is live for its
+/// modifiers. Composition itself runs in `tile-core::Engine` against the
+/// actual focused window so focus changes mid-hold cancel composition.
+fn hotkey_request(modifiers: Option<Modifiers>, action: WindowAction) -> ActionRequest {
+    let live = LIVE_COMPOSE_MODIFIERS.try_with(Cell::get).ok().flatten();
+    let hold = match (live, modifiers) {
+        (Some(base), Some(mods)) if mods == base => Some(MODIFIER_RELEASES.load(Ordering::Relaxed)),
+        _ => None,
     };
-    let hold = MODIFIER_RELEASES.load(Ordering::Relaxed);
-    COMPOSER
-        .try_with(|composer| {
-            composer
-                .try_borrow_mut()
-                .map(|mut composer| composer.press(hotkey, action, hold))
-                .unwrap_or_else(|_| action.into())
-        })
-        .unwrap_or_else(|_| action.into())
+    ActionRequest::from_hotkey(action, hold)
 }
 
 static SWALLOWED_KEYS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
@@ -650,9 +647,9 @@ struct OwnerState {
     published: Option<HotkeyApplyReport>,
     revision: u64,
     listener: SharedListener,
-    /// Configured base modifier for single-hold corner composition. Only active
-    /// inside [`COMPOSER`] while a keyboard hook is live, so a missing hook
-    /// never leaves `MODIFIER_RELEASES` stuck on one hold.
+    /// Configured base modifier for single-hold composition. Only active in
+    /// [`LIVE_COMPOSE_MODIFIERS`] while a keyboard hook is live, so a missing
+    /// hook never leaves `MODIFIER_RELEASES` stuck on one hold.
     compose_modifiers: Option<Modifiers>,
 }
 
@@ -1915,8 +1912,8 @@ impl OwnerState {
             binding.binding.hotkey,
             binding.binding.action
         );
-        let _ = self.events.send(compose_request(
-            Some(binding.binding.hotkey),
+        let _ = self.events.send(hotkey_request(
+            Some(binding.binding.hotkey.modifiers),
             binding.binding.action,
         ));
     }
@@ -2143,15 +2140,12 @@ fn compose_active() -> bool {
         .unwrap_or(false)
 }
 
-/// Updates whether corner composition wants the hook (`wanted`) and the live
-/// base modifier passed to [`CornerComposer`] (`live_modifiers`, `None` when
-/// no hook is installed to advance `MODIFIER_RELEASES`).
+/// Updates whether single-hold composition wants the hook (`wanted`) and the
+/// live base modifier checked by [`hotkey_request`] (`live_modifiers`, `None`
+/// when no hook is installed to advance `MODIFIER_RELEASES`).
 fn set_compose_state(wanted: bool, live_modifiers: Option<Modifiers>) {
-    let _ = COMPOSER.try_with(|composer| {
-        if let Ok(mut composer) = composer.try_borrow_mut() {
-            composer.set_base_modifiers(live_modifiers);
-        }
-    });
+    MODIFIER_RELEASES.fetch_add(1, Ordering::Relaxed);
+    let _ = LIVE_COMPOSE_MODIFIERS.try_with(|live| live.set(live_modifiers));
     let _ = HOOK_DISPATCH.try_with(|dispatch| {
         if let Ok(mut guard) = dispatch.try_borrow_mut() {
             if let Some(state) = guard.as_mut() {
@@ -2252,12 +2246,17 @@ fn handle_hook_key(message: u32, kb: &KBDLLHOOKSTRUCT) -> bool {
                         return verdict;
                     }
                 }
+                let mut matched_mods = None;
                 let verdict = key_down_verdict(
                     &state.bindings,
                     vk,
                     extended,
                     kb.time,
-                    current_modifiers,
+                    || {
+                        let mods = current_modifiers();
+                        matched_mods = Some(mods);
+                        mods
+                    },
                     &tracker,
                 );
                 if let KeyVerdict::Swallow {
@@ -2265,9 +2264,7 @@ fn handle_hook_key(message: u32, kb: &KBDLLHOOKSTRUCT) -> bool {
                     ..
                 } = verdict
                 {
-                    let hotkey = vk_to_keycode(vk, extended)
-                        .map(|key| Hotkey::new(current_modifiers(), key));
-                    let _ = state.sender.send(compose_request(hotkey, action));
+                    let _ = state.sender.send(hotkey_request(matched_mods, action));
                 }
                 verdict
             })
@@ -3536,6 +3533,60 @@ mod tests {
     }
 
     #[test]
+    fn maximize_key_hold_suppresses_os_auto_repeats_on_hook_route() {
+        let keys = LocalKeys::new();
+        let bindings = vec![HookBinding {
+            vk: VK_UP.0,
+            extended: None,
+            mods: Modifiers::META,
+            action: WindowAction::Maximize,
+            repeat: false,
+        }];
+        // Holding Win+Up fires Maximize once; OS auto-repeats must be swallowed
+        // silently so holding Up can never race into Center Column.
+        assert_eq!(
+            key_down_verdict(
+                &bindings,
+                VK_UP.0,
+                true,
+                1_000,
+                || Modifiers::META,
+                &keys.tracker(),
+            ),
+            fired(WindowAction::Maximize, true)
+        );
+        for now in [1_400, 1_433, 1_466, 1_500] {
+            assert_eq!(
+                key_down_verdict(
+                    &bindings,
+                    VK_UP.0,
+                    true,
+                    now,
+                    || Modifiers::META,
+                    &keys.tracker(),
+                ),
+                SWALLOW_SILENTLY
+            );
+        }
+        assert!(
+            keys.up_extended(VK_UP.0, true),
+            "claimed Up key-up is swallowed"
+        );
+        // An intentional second tap while Win stays held fires a fresh press.
+        assert_eq!(
+            key_down_verdict(
+                &bindings,
+                VK_UP.0,
+                true,
+                1_650,
+                || Modifiers::META,
+                &keys.tracker(),
+            ),
+            fired(WindowAction::Maximize, true)
+        );
+    }
+
+    #[test]
     fn corner_composition_keeps_hook_wanted_and_disables_composer_without_a_live_hook() {
         assert!(!hook_failure_aborts_apply(false));
         assert!(hook_failure_aborts_apply(true));
@@ -3554,44 +3605,50 @@ mod tests {
 
             let custom = Modifiers::CONTROL | Modifiers::SHIFT;
             // Desired, but no hook is live yet: hook stays wanted for recovery,
-            // yet presses must NOT compose against a frozen MODIFIER_RELEASES.
+            // yet presses carry no hold so composition cannot run against a
+            // frozen MODIFIER_RELEASES counter.
             set_compose_state(true, None);
             assert!(hook_in_use());
             assert_eq!(
-                compose_request(
-                    Some(Hotkey::new(custom, KeyCode::Left)),
-                    WindowAction::LeftHalf
-                ),
-                WindowAction::LeftHalf.into()
+                hotkey_request(Some(custom), WindowAction::LeftHalf),
+                ActionRequest::from_hotkey(WindowAction::LeftHalf, None)
             );
             assert_eq!(
-                compose_request(
-                    Some(Hotkey::new(custom, KeyCode::Up)),
-                    WindowAction::Maximize
-                ),
-                WindowAction::Maximize.into()
+                hotkey_request(Some(custom), WindowAction::Maximize),
+                ActionRequest::from_hotkey(WindowAction::Maximize, None)
             );
 
-            // Once a hook is live, composition activates on that modifier.
+            // Once a hook is live, presses on the base modifier share a hold
+            // token until a modifier release advances MODIFIER_RELEASES.
             set_compose_state(true, Some(custom));
+            let first = hotkey_request(Some(custom), WindowAction::Maximize);
+            let second = hotkey_request(Some(custom), WindowAction::Maximize);
+            assert!(first.hold.is_some());
+            assert_eq!(first.hold, second.hold);
+
+            // A hotkey on a different modifier group gets no hold token.
             assert_eq!(
-                compose_request(
-                    Some(Hotkey::new(custom, KeyCode::Left)),
-                    WindowAction::LeftHalf
-                ),
-                WindowAction::LeftHalf.into()
-            );
-            assert_eq!(
-                compose_request(
-                    Some(Hotkey::new(custom, KeyCode::Up)),
-                    WindowAction::Maximize
-                ),
-                ActionRequest::composed(tile_core::Corner::TopLeft)
+                hotkey_request(
+                    Some(Modifiers::META | Modifiers::ALT),
+                    WindowAction::DisplayLeft
+                )
+                .hold,
+                None
             );
 
-            // Clearing composition releases the hook demand.
+            // Simulating a modifier release advances the hold token.
+            MODIFIER_RELEASES.fetch_add(1, Ordering::Relaxed);
+            let third = hotkey_request(Some(custom), WindowAction::Maximize);
+            assert!(third.hold.is_some());
+            assert_ne!(third.hold, first.hold);
+
+            // Clearing composition releases the hook demand and stops tagging holds.
             set_compose_state(false, None);
             assert!(!hook_in_use());
+            assert_eq!(
+                hotkey_request(Some(custom), WindowAction::Maximize).hold,
+                None
+            );
         })
         .join()
         .unwrap();

@@ -15,7 +15,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
     label: "Window placement",
     modifierLabel: "Base modifier",
     description:
-      "Hold the base modifier and press a key. Repeat Left, Right, or Center Column to cycle widths.",
+      "Hold the base modifier and press a key. Repeat a placement key to cycle widths.",
   },
   {
     id: "displays",

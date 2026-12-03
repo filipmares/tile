@@ -690,15 +690,16 @@ impl Config {
         }
     }
 
-    /// The base modifier that enables single-hold corner composition, or `None`
-    /// when either no side action (`Left`/`Right`) or no vertical action
-    /// (`Maximize`/`Restore`) is bound.
+    /// The base modifier that enables single-hold composition (corners and/or
+    /// the vertical center axis), or `None` when neither is possible with the
+    /// current key bindings.
     pub fn compose_modifiers(&self) -> Option<Modifiers> {
         let has_side = self.key(WindowAction::LeftHalf).is_some()
             || self.key(WindowAction::RightHalf).is_some();
-        let has_vertical =
-            self.key(WindowAction::Maximize).is_some() || self.key(WindowAction::Restore).is_some();
-        (has_side && has_vertical).then_some(self.placement_modifiers)
+        let has_maximize = self.key(WindowAction::Maximize).is_some();
+        let has_restore = self.key(WindowAction::Restore).is_some();
+        let has_corner = has_side && (has_maximize || has_restore);
+        (has_corner || has_maximize).then_some(self.placement_modifiers)
     }
 
     /// The bare key bound to `action`, if any.
@@ -1059,13 +1060,17 @@ pub const DISPLAY_MODIFIERS: Modifiers =
 
 /// Default per-action keys paired with [`BASE_MODIFIERS`] and
 /// [`DISPLAY_MODIFIERS`].
+///
+/// Only the four arrows on each layer (8 active hotkeys) are bound by default;
+/// `CenterHalf` is reached via single-hold `Base + ↑, ↑` (or the tray menu)
+/// and remains optionally bindable in Settings.
 pub fn default_keys() -> BTreeMap<WindowAction, Option<KeyCode>> {
     let mut map = BTreeMap::new();
     map.insert(WindowAction::LeftHalf, Some(KeyCode::Left));
     map.insert(WindowAction::RightHalf, Some(KeyCode::Right));
     map.insert(WindowAction::Maximize, Some(KeyCode::Up));
     map.insert(WindowAction::Restore, Some(KeyCode::Down));
-    map.insert(WindowAction::CenterHalf, Some(KeyCode::Enter));
+    map.insert(WindowAction::CenterHalf, None);
     map.insert(WindowAction::DisplayLeft, Some(KeyCode::Left));
     map.insert(WindowAction::DisplayRight, Some(KeyCode::Right));
     map.insert(WindowAction::DisplayUp, Some(KeyCode::Up));
@@ -1078,12 +1083,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_bind_all_nine_actions_without_conflicts_or_game_bar_keys() {
+    fn defaults_bind_eight_arrow_actions_without_conflicts_or_game_bar_keys() {
         let cfg = Config::default();
+        assert_eq!(cfg.key(WindowAction::CenterHalf), None);
         let active = cfg.active_bindings();
-        assert_eq!(active.len(), 9);
+        assert_eq!(active.len(), 8);
         let unique: HashSet<Hotkey> = active.iter().map(|(hk, _)| *hk).collect();
-        assert_eq!(unique.len(), 9);
+        assert_eq!(unique.len(), 8);
         assert_eq!(cfg.compose_modifiers(), Some(BASE_MODIFIERS));
 
         const GAME_BAR_KEYS: [KeyCode; 6] = [
@@ -1096,6 +1102,10 @@ mod tests {
         ];
         for (hk, _) in cfg.active_bindings() {
             assert!(hk.is_valid());
+            assert!(matches!(
+                hk.key,
+                KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
+            ));
             assert!(!GAME_BAR_KEYS.contains(&hk.key));
         }
     }
@@ -1258,7 +1268,7 @@ mod tests {
             .into_iter()
             .map(|(hk, _)| hk)
             .collect();
-        assert_eq!(unique.len(), 9);
+        assert_eq!(unique.len(), 8);
 
         // Setting a key in Displays to Left now sees LeftHalf as holder across groups.
         let hk = Hotkey::new(BASE_MODIFIERS, KeyCode::Left);
@@ -1269,12 +1279,23 @@ mod tests {
     }
 
     #[test]
-    fn compose_modifiers_disables_when_side_or_vertical_actions_are_unbound() {
+    fn compose_modifiers_active_for_corners_or_vertical_center() {
         let mut cfg = Config::default();
         assert_eq!(cfg.compose_modifiers(), Some(BASE_MODIFIERS));
+        // Unbinding sides leaves Maximize bound, so vertical center composition stays active.
         cfg.set_key(WindowAction::LeftHalf, None);
         assert_eq!(cfg.compose_modifiers(), Some(BASE_MODIFIERS));
         cfg.set_key(WindowAction::RightHalf, None);
+        assert_eq!(cfg.compose_modifiers(), Some(BASE_MODIFIERS));
+        // Unbinding Maximize too (leaving only Restore) disables composition.
+        cfg.set_key(WindowAction::Maximize, None);
+        assert_eq!(cfg.compose_modifiers(), None);
+
+        // A side paired with Restore (without Maximize) still enables corner composition.
+        cfg.set_key(WindowAction::LeftHalf, Some(KeyCode::Left));
+        assert_eq!(cfg.compose_modifiers(), Some(BASE_MODIFIERS));
+        // A side with neither vertical disables composition.
+        cfg.set_key(WindowAction::Restore, None);
         assert_eq!(cfg.compose_modifiers(), None);
     }
 

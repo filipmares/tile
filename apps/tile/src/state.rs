@@ -41,7 +41,8 @@ use std::time::Duration;
 
 use tile_core::{
     ActionTarget, AnimationConfig, AnimationParams, Animator, Config, Engine, Hotkey, KeyCode,
-    Modifiers, Plan, Rect, Screen, ShortcutGroup, WindowAction, WindowId, WindowSnapshot,
+    Modifiers, Plan, Rect, Screen, ShortcutGroup, WindowAction, WindowId, WindowRollback,
+    WindowSnapshot,
 };
 use tile_platform::{
     AnimationSession, HotkeyApplyReport, HotkeyBackend, HotkeyBinding, HotkeyCaptureListener,
@@ -366,12 +367,13 @@ impl AppState {
     }
 
     /// As [`AppState::perform_action`], but able to pick up further actions
-    /// while a window is still animating.
+    /// that are already queued or arrive while a window is still animating.
     ///
-    /// `next` is polled once per animation frame and should yield an action
-    /// that has already arrived without blocking — the hotkey worker passes a
-    /// non-blocking receive on its channel. With animation switched off it is
-    /// never called, and the pipeline is exactly what it always was.
+    /// `next` is polled without blocking — the hotkey worker passes a
+    /// non-blocking receive on its channel. Queued hotkey presses for the same
+    /// window are resolved through the composer and coalesced so redundant
+    /// intermediate OS moves are skipped without losing composition transitions
+    /// or pre-Tile restore history.
     ///
     /// `observe` is told about each action the moment its fate is decided,
     /// which is *before* the window has begun travelling. Two things make
@@ -395,7 +397,7 @@ impl AppState {
 
         let animation = engine.config.animation;
         if !animation.enabled {
-            return apply_once(backend.as_ref(), &mut engine, request, observe);
+            return apply_coalesced(backend.as_ref(), &mut engine, request, next, observe);
         }
 
         animated_pipeline(
@@ -570,6 +572,7 @@ impl AppState {
                 *undo = previous_undo;
                 return Err(SettingsError::not_saved(err));
             }
+            engine.reset_composition();
             self.revision.fetch_add(1, Ordering::Relaxed);
         }
         if reapply_hotkeys {
@@ -951,63 +954,257 @@ fn apply_final(
     ))
 }
 
+struct StagedMove {
+    id: WindowId,
+    target_action: ActionTarget,
+    /// Real OS frame of `id` before this coalesced burst ran.
+    physical_before: Rect,
+    target: Rect,
+    recenter_in: Option<Rect>,
+    screens: Vec<Screen>,
+    rollback: WindowRollback,
+    observations: Vec<ActionReport>,
+}
+
+enum BurstEnd {
+    /// Queue drained cleanly with a final move ready to apply or animate.
+    Move(Box<StagedMove>),
+    /// Queue drained with no pending move remaining.
+    Settled,
+    /// Focus disappeared (`Ok(None)`). Any earlier staged move has already been
+    /// flushed and `NoWindow` has already been observed.
+    NoWindow,
+}
+
+fn emit_observations(
+    mut reports: Vec<ActionReport>,
+    screens: &[Screen],
+    actual: Rect,
+    observe: &mut dyn FnMut(ActionReport),
+) {
+    if let Some(last_moved) = reports
+        .iter_mut()
+        .rev()
+        .find(|report| report.outcome == ActionOutcome::Moved)
+    {
+        last_moved.screen = screen_index(screens, actual);
+    }
+    for report in reports {
+        observe(report);
+    }
+}
+
+fn flush_staged_move(
+    backend: &dyn WindowBackend,
+    engine: &mut Engine,
+    staged: StagedMove,
+    observe: &mut dyn FnMut(ActionReport),
+) -> tile_platform::Result<()> {
+    let already_there =
+        staged.recenter_in.is_none() && staged.physical_before.approx_eq(&staged.target, 1.0);
+    let actual = if already_there {
+        staged.physical_before
+    } else {
+        match apply_final(backend, None, staged.id, staged.recenter_in, staged.target) {
+            Ok(actual) => actual,
+            Err(err) => {
+                engine.restore_window(staged.rollback);
+                return Err(err);
+            }
+        }
+    };
+    let logical = WindowSnapshot {
+        id: staged.id,
+        frame: staged.target,
+    };
+    engine.commit(staged.target_action, &logical, staged.target, actual);
+    log::debug!("performed {} on window {}", staged.target_action, staged.id);
+    emit_observations(staged.observations, &staged.screens, actual, observe);
+    Ok(())
+}
+
+/// Shared burst-draining loop for both instant and animated pipelines:
+/// resolves queued same-window presses through the composer and engine in
+/// order, staging a single move with rollback protection on every error path.
+#[allow(clippy::too_many_arguments)]
+fn drain_burst<F>(
+    backend: &dyn WindowBackend,
+    engine: &mut Engine,
+    first: ActionRequest,
+    mut in_flight: Option<(WindowId, Rect)>,
+    next: &mut dyn FnMut() -> Option<ActionRequest>,
+    observe: &mut dyn FnMut(ActionReport),
+    outcome: &mut ActionOutcome,
+    mut flush_superseded: F,
+) -> tile_platform::Result<BurstEnd>
+where
+    F: FnMut(&mut Engine, StagedMove, &mut dyn FnMut(ActionReport)) -> tile_platform::Result<()>,
+{
+    let mut pending = Some(first);
+    let mut staged: Option<StagedMove> = None;
+
+    while let Some(request) = pending.take() {
+        let focused = match backend.focused_window() {
+            Ok(focused) => focused,
+            Err(err) => {
+                if let Some(s) = staged.take() {
+                    engine.restore_window(s.rollback);
+                }
+                return Err(err);
+            }
+        };
+        let Some(mut window) = focused else {
+            engine.reset_composition();
+            if let Some(s) = staged.take() {
+                flush_superseded(engine, s, observe)?;
+                in_flight = None;
+            }
+            log::debug!("ignoring {}: no movable focused window", request.target);
+            if in_flight.is_none() && *outcome != ActionOutcome::Moved {
+                *outcome = ActionOutcome::NoWindow;
+            }
+            observe(ActionReport {
+                target: request.target,
+                outcome: ActionOutcome::NoWindow,
+                screen: None,
+            });
+            return Ok(BurstEnd::NoWindow);
+        };
+        let screens = match backend.screens() {
+            Ok(screens) => screens,
+            Err(err) => {
+                if let Some(s) = staged.take() {
+                    engine.restore_window(s.rollback);
+                }
+                return Err(err);
+            }
+        };
+
+        if staged.as_ref().is_some_and(|s| s.id != window.id) {
+            let s = staged.take().expect("checked above");
+            flush_superseded(engine, s, observe)?;
+            in_flight = None;
+        }
+
+        if let Some(s) = &staged {
+            window.frame = s.target;
+        } else if let Some((flight_id, flight_target)) = in_flight {
+            if flight_id == window.id {
+                window.frame = flight_target;
+            }
+        }
+
+        let resolved = engine.resolve_request(request, &window, &screens);
+        let target_action = resolved.target;
+
+        match engine.plan_request(resolved, &window, &screens) {
+            Plan::Move {
+                id,
+                target,
+                recenter,
+            } => {
+                *outcome = ActionOutcome::Moved;
+                let recenter_in = recenter_area(recenter, &screens, target);
+                let report = ActionReport {
+                    target: target_action,
+                    outcome: ActionOutcome::Moved,
+                    screen: screen_index(&screens, target),
+                };
+                match staged.take() {
+                    Some(mut s) => {
+                        engine.commit(target_action, &window, target, target);
+                        s.observations.push(report);
+                        staged = Some(StagedMove {
+                            target_action,
+                            target,
+                            recenter_in,
+                            screens,
+                            ..s
+                        });
+                    }
+                    None => {
+                        let rollback = engine.snapshot_window(id);
+                        engine.commit(target_action, &window, target, target);
+                        staged = Some(StagedMove {
+                            id,
+                            target_action,
+                            physical_before: window.frame,
+                            target,
+                            recenter_in,
+                            screens,
+                            rollback,
+                            observations: vec![report],
+                        });
+                    }
+                }
+            }
+            Plan::NoOp(reason) => {
+                log::debug!("no-op for {target_action}: {reason:?}");
+                let report = ActionReport {
+                    target: target_action,
+                    outcome: ActionOutcome::NoOp,
+                    screen: screen_index(&screens, window.frame),
+                };
+                if let Some(s) = staged.as_mut() {
+                    s.observations.push(report);
+                } else {
+                    observe(report);
+                }
+            }
+        }
+
+        if !request.from_menu {
+            pending = next();
+        }
+    }
+
+    Ok(match staged {
+        Some(staged) => BurstEnd::Move(Box::new(staged)),
+        None => BurstEnd::Settled,
+    })
+}
+
+/// The unanimated pipeline: resolves queued same-window presses through the
+/// composer and engine in order, then executes only the final resulting move
+/// while preserving restore history and cycle progression.
+fn apply_coalesced(
+    backend: &dyn WindowBackend,
+    engine: &mut Engine,
+    request: impl Into<ActionRequest>,
+    next: &mut dyn FnMut() -> Option<ActionRequest>,
+    observe: &mut dyn FnMut(ActionReport),
+) -> tile_platform::Result<ActionOutcome> {
+    let mut outcome = ActionOutcome::NoOp;
+    if let BurstEnd::Move(staged) = drain_burst(
+        backend,
+        engine,
+        request.into(),
+        None,
+        next,
+        observe,
+        &mut outcome,
+        |engine, s, observe| flush_staged_move(backend, engine, s, observe),
+    )? {
+        flush_staged_move(backend, engine, *staged, observe)?;
+    }
+    Ok(outcome)
+}
+
+#[cfg(test)]
 fn apply_once(
     backend: &dyn WindowBackend,
     engine: &mut Engine,
     request: impl Into<ActionRequest>,
     observe: &mut dyn FnMut(ActionReport),
 ) -> tile_platform::Result<ActionOutcome> {
-    let request = request.into();
-    let target_action = request.target;
-    let Some(window) = backend.focused_window()? else {
-        log::debug!("ignoring {target_action}: no movable focused window");
-        observe(ActionReport {
-            target: target_action,
-            outcome: ActionOutcome::NoWindow,
-            screen: None,
-        });
-        return Ok(ActionOutcome::NoWindow);
-    };
-    let screens = backend.screens()?;
-
-    match engine.plan_request(request, &window, &screens) {
-        Plan::Move {
-            id,
-            target,
-            recenter,
-        } => {
-            let recenter_in = recenter_area(recenter, &screens, target);
-            let actual = apply_final(backend, None, id, recenter_in, target)?;
-            engine.commit(target_action, &window, target, actual);
-            log::debug!("performed {target_action} on window {id}");
-            observe(ActionReport {
-                target: target_action,
-                outcome: ActionOutcome::Moved,
-                screen: screen_index(&screens, actual),
-            });
-            Ok(ActionOutcome::Moved)
-        }
-        Plan::NoOp(reason) => {
-            log::debug!("no-op for {target_action}: {reason:?}");
-            observe(ActionReport {
-                target: target_action,
-                outcome: ActionOutcome::NoOp,
-                screen: screen_index(&screens, window.frame),
-            });
-            Ok(ActionOutcome::NoOp)
-        }
-    }
+    apply_coalesced(backend, engine, request, &mut || None, observe)
 }
 
 /// A window currently travelling towards a target.
 struct Flight {
     id: WindowId,
-    /// The action or composed corner that put it in motion, held so it can
-    /// still be committed if something supersedes it.
+    /// The action or composed corner that put it in motion.
     target: ActionTarget,
-    /// Where the window was when this action was planned. This is the "before"
-    /// frame Restore will return to.
-    window: WindowSnapshot,
     /// Destination display's work area when this flight should re-center a
     /// clamped centered column on landing.
     recenter_in: Option<Rect>,
@@ -1017,8 +1214,6 @@ struct Flight {
     /// The backend's fast path for intermediate frames, opened up front and
     /// kept across retargets of the same window.
     session: Option<Box<dyn AnimationSession>>,
-    /// Whether [`Flight::target`] has already been recorded with the engine.
-    committed: bool,
 }
 
 impl Flight {
@@ -1026,7 +1221,7 @@ impl Flight {
         backend: &dyn WindowBackend,
         id: WindowId,
         target_action: ActionTarget,
-        window: WindowSnapshot,
+        start_fallback: Rect,
         recenter_in: Option<Rect>,
         target: Rect,
         params: AnimationParams,
@@ -1035,7 +1230,7 @@ impl Flight {
 
         let start = match session.as_ref() {
             Some(open) => open.current_frame()?,
-            None => window.frame,
+            None => start_fallback,
         };
 
         Ok(Self {
@@ -1043,33 +1238,18 @@ impl Flight {
             target: target_action,
             animator: Animator::new(start, target, params),
             params,
-            window,
             recenter_in,
             session,
-            committed: false,
         })
-    }
-
-    fn commit_to(&mut self, engine: &mut Engine) {
-        if self.committed {
-            return;
-        }
-        let target = self.animator.target();
-        engine.commit(self.target, &self.window, target, target);
-        self.committed = true;
     }
 
     fn commit_final(&self, engine: &mut Engine, actual: Rect) {
         let target = self.animator.target();
-        let window = if self.committed {
-            WindowSnapshot {
-                id: self.id,
-                frame: target,
-            }
-        } else {
-            self.window.clone()
+        let logical = WindowSnapshot {
+            id: self.id,
+            frame: target,
         };
-        engine.commit(self.target, &window, target, actual);
+        engine.commit(self.target, &logical, target, actual);
     }
 }
 
@@ -1117,6 +1297,103 @@ fn animated_pipeline(
     result.map(|()| outcome)
 }
 
+/// Flushes a superseded staged move synchronously in animated mode: reuses an
+/// open session if it belongs to the same window, otherwise lands any earlier
+/// window first and applies directly without starting an unused animation.
+fn flush_staged_in_animated(
+    backend: &dyn WindowBackend,
+    engine: &mut Engine,
+    flight: &mut Option<Flight>,
+    staged: StagedMove,
+    observe: &mut dyn FnMut(ActionReport),
+) -> tile_platform::Result<()> {
+    if let Some(previous) = flight.take() {
+        if previous.id == staged.id {
+            let mut landing = previous;
+            landing.animator.retarget(staged.target);
+            landing.target = staged.target_action;
+            landing.recenter_in = staged.recenter_in;
+            let actual = match apply_final(
+                backend,
+                landing.session.as_deref_mut(),
+                landing.id,
+                landing.recenter_in,
+                staged.target,
+            ) {
+                Ok(actual) => actual,
+                Err(err) => {
+                    engine.restore_window(staged.rollback);
+                    return Err(err);
+                }
+            };
+            landing.commit_final(engine, actual);
+            emit_observations(staged.observations, &staged.screens, actual, observe);
+            log::debug!("landed {} on window {}", landing.target, landing.id);
+            return Ok(());
+        }
+        if let Err(err) = land(backend, engine, previous) {
+            engine.restore_window(staged.rollback);
+            return Err(err);
+        }
+    }
+    flush_staged_move(backend, engine, staged, observe)
+}
+
+fn activate_staged(
+    backend: &dyn WindowBackend,
+    engine: &mut Engine,
+    flight: &mut Option<Flight>,
+    staged: StagedMove,
+    animation: AnimationConfig,
+    observe: &mut dyn FnMut(ActionReport),
+) -> tile_platform::Result<()> {
+    if let Some(previous) = flight.take() {
+        if previous.id == staged.id {
+            *flight = Some(previous);
+        } else if let Err(err) = land(backend, engine, previous) {
+            engine.restore_window(staged.rollback);
+            return Err(err);
+        }
+    }
+
+    let params = params_for_target(animation, &staged.screens, staged.target);
+    match flight.as_mut() {
+        Some(in_flight) => {
+            in_flight.animator.retarget(staged.target);
+            in_flight.params = params;
+            in_flight.target = staged.target_action;
+            in_flight.recenter_in = staged.recenter_in;
+        }
+        None => {
+            if staged.recenter_in.is_none() && staged.physical_before.approx_eq(&staged.target, 1.0)
+            {
+                return flush_staged_move(backend, engine, staged, observe);
+            }
+            let started = match Flight::begin(
+                backend,
+                staged.id,
+                staged.target_action,
+                staged.physical_before,
+                staged.recenter_in,
+                staged.target,
+                params,
+            ) {
+                Ok(started) => started,
+                Err(err) => {
+                    engine.restore_window(staged.rollback);
+                    return Err(err);
+                }
+            };
+            *flight = Some(started);
+        }
+    }
+
+    for report in staged.observations {
+        observe(report);
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_animated_pipeline(
     backend: &dyn WindowBackend,
@@ -1132,90 +1409,27 @@ fn run_animated_pipeline(
     let mut pending = Some(request);
 
     loop {
-        if let Some(request) = pending.take() {
-            let target_action = request.target;
-            let focused = backend.focused_window()?;
-            let screens = backend.screens()?;
-
-            let Some(window) = focused else {
-                log::debug!("ignoring {target_action}: no movable focused window");
-                if flight.is_none() {
-                    *outcome = ActionOutcome::NoWindow;
+        if let Some(first) = pending.take() {
+            let in_flight_info = flight.as_ref().map(|f| (f.id, f.animator.target()));
+            match drain_burst(
+                backend,
+                engine,
+                first,
+                in_flight_info,
+                next,
+                observe,
+                outcome,
+                |engine, s, observe| flush_staged_in_animated(backend, engine, flight, s, observe),
+            )? {
+                BurstEnd::Move(staged) => {
+                    activate_staged(backend, engine, flight, *staged, animation, observe)?;
                 }
-                observe(ActionReport {
-                    target: target_action,
-                    outcome: ActionOutcome::NoWindow,
-                    screen: None,
-                });
-                if let Some(previous) = flight.take() {
-                    land(backend, engine, previous)?;
-                }
-                break;
-            };
-            let mut window = window;
-
-            if let Some(in_flight) = flight.as_mut() {
-                in_flight.commit_to(engine);
-            }
-
-            if let Some(in_flight) = &flight {
-                if in_flight.id == window.id {
-                    window.frame = in_flight.animator.target();
-                }
-            }
-
-            match engine.plan_request(request, &window, &screens) {
-                Plan::Move {
-                    id,
-                    target,
-                    recenter,
-                } => {
-                    *outcome = ActionOutcome::Moved;
+                BurstEnd::Settled => {}
+                BurstEnd::NoWindow => {
                     if let Some(previous) = flight.take() {
-                        if previous.id == id {
-                            *flight = Some(previous);
-                        } else {
-                            land(backend, engine, previous)?;
-                        }
+                        land(backend, engine, previous)?;
                     }
-
-                    let recenter_in = recenter_area(recenter, &screens, target);
-                    let params = params_for_target(animation, &screens, target);
-                    match flight.as_mut() {
-                        Some(in_flight) => {
-                            in_flight.animator.retarget(target);
-                            in_flight.params = params;
-                            in_flight.target = target_action;
-                            in_flight.window = window;
-                            in_flight.recenter_in = recenter_in;
-                            in_flight.committed = false;
-                        }
-                        None => {
-                            *flight = Some(Flight::begin(
-                                backend,
-                                id,
-                                target_action,
-                                window,
-                                recenter_in,
-                                target,
-                                params,
-                            )?);
-                        }
-                    }
-
-                    observe(ActionReport {
-                        target: target_action,
-                        outcome: ActionOutcome::Moved,
-                        screen: screen_index(&screens, target),
-                    });
-                }
-                Plan::NoOp(reason) => {
-                    log::debug!("no-op for {target_action}: {reason:?}");
-                    observe(ActionReport {
-                        target: target_action,
-                        outcome: ActionOutcome::NoOp,
-                        screen: screen_index(&screens, window.frame),
-                    });
+                    return Ok(());
                 }
             }
         }
@@ -1302,6 +1516,7 @@ mod tests {
     /// "commit the truth, not the request" rule can be checked.
     struct FakeBackend {
         frames: RefCell<Vec<Rect>>,
+        window_frames: RefCell<std::collections::HashMap<WindowId, Rect>>,
         min_size: Option<(f64, f64)>,
         /// When set, `begin_animation` hands out a session and reports this
         /// frame afterwards, standing in for the platform restoring a window
@@ -1330,6 +1545,9 @@ mod tests {
         /// When set, `set_window_frame` fails once on this 1-based call index.
         fail_set_frame_on_call: RefCell<Option<usize>>,
         set_frame_calls: RefCell<usize>,
+        /// When set, `focused_window` fails once on this 1-based call index.
+        fail_focused_on_call: RefCell<Option<usize>>,
+        focused_calls: RefCell<usize>,
     }
 
     fn clamp_rect(target: Rect, min_size: Option<(f64, f64)>) -> Rect {
@@ -1348,6 +1566,7 @@ mod tests {
         fn new() -> Self {
             Self {
                 frames: RefCell::new(Vec::new()),
+                window_frames: RefCell::new(std::collections::HashMap::new()),
                 min_size: None,
                 restored_frame: None,
                 focus_lost: RefCell::new(false),
@@ -1360,6 +1579,8 @@ mod tests {
                 screens: Vec::new(),
                 fail_set_frame_on_call: RefCell::new(None),
                 set_frame_calls: RefCell::new(0),
+                fail_focused_on_call: RefCell::new(None),
+                focused_calls: RefCell::new(0),
             }
         }
 
@@ -1403,24 +1624,29 @@ mod tests {
 
     impl WindowBackend for FakeBackend {
         fn focused_window(&self) -> tile_platform::Result<Option<WindowSnapshot>> {
+            let mut calls = self.focused_calls.borrow_mut();
+            *calls += 1;
+            if *self.fail_focused_on_call.borrow() == Some(*calls) {
+                return Err(tile_platform::PlatformError::PermissionDenied(
+                    "focused_window denied".into(),
+                ));
+            }
             if *self.focus_lost.borrow() {
                 return Ok(None);
             }
             // Once `begin_animation` has "restored" the window, that is where
             // it now is — which is the whole point of re-reading the frame.
+            let id = *self.focused_id.borrow();
             let frame = match self.restored_frame {
                 Some(restored) if *self.restored.borrow() => restored,
                 _ => self
-                    .frames
+                    .window_frames
                     .borrow()
-                    .last()
+                    .get(&id)
                     .copied()
                     .unwrap_or(Rect::new(100.0, 100.0, 400.0, 300.0)),
             };
-            Ok(Some(WindowSnapshot {
-                id: *self.focused_id.borrow(),
-                frame,
-            }))
+            Ok(Some(WindowSnapshot { id, frame }))
         }
 
         fn screens(&self) -> tile_platform::Result<Vec<Screen>> {
@@ -1437,7 +1663,7 @@ mod tests {
             }])
         }
 
-        fn set_window_frame(&self, _id: WindowId, target: Rect) -> tile_platform::Result<Rect> {
+        fn set_window_frame(&self, id: WindowId, target: Rect) -> tile_platform::Result<Rect> {
             let mut calls = self.set_frame_calls.borrow_mut();
             *calls += 1;
             if *self.fail_set_frame_on_call.borrow() == Some(*calls) {
@@ -1448,6 +1674,7 @@ mod tests {
             }
             let actual = clamp_rect(target, self.min_size);
             self.frames.borrow_mut().push(actual);
+            self.window_frames.borrow_mut().insert(id, actual);
             Ok(actual)
         }
 
@@ -3308,5 +3535,368 @@ mod tests {
 
         assert!(!state.record_published_hotkeys(report(1, false)));
         assert_eq!(state.hotkey_status().report, Some(report(3, true)));
+    }
+
+    #[test]
+    fn rapid_queued_up_up_and_left_up_coalesce_without_losing_composition_or_history() {
+        let original = Rect::new(100.0, 100.0, 400.0, 300.0);
+
+        // Unanimated rapid Up, Up (same hold): lands at Center ½ in a single OS move
+        // while preserving the pre-Tile floating frame for Restore.
+        let backend = FakeBackend::new();
+        let mut engine = Engine::default();
+        let mut queue =
+            VecDeque::from([ActionRequest::from_hotkey(WindowAction::Maximize, Some(1))]);
+        let mut seen = Vec::new();
+        apply_coalesced(
+            &backend,
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+            &mut || queue.pop_front(),
+            &mut |r| seen.push((r.target, r.outcome)),
+        )
+        .unwrap();
+        assert_eq!(backend.frames.borrow().len(), 1);
+        assert_eq!(backend.last_frame(), Rect::new(480.0, 0.0, 960.0, 1080.0));
+        assert_eq!(engine.history.peek(1), Some(original));
+        assert_eq!(
+            seen,
+            vec![
+                (WindowAction::Maximize.into(), ActionOutcome::Moved),
+                (WindowAction::CenterHalf.into(), ActionOutcome::Moved),
+            ]
+        );
+        apply_once(&backend, &mut engine, WindowAction::Restore, &mut |_| {}).unwrap();
+        assert_eq!(backend.last_frame(), original);
+
+        // Unanimated rapid Left, Up (same hold): lands at TopLeft in a single OS move
+        // without executing intermediate LeftHalf, preserving original frame.
+        let backend = FakeBackend::new();
+        let mut engine = Engine::default();
+        let mut queue =
+            VecDeque::from([ActionRequest::from_hotkey(WindowAction::Maximize, Some(2))]);
+        apply_coalesced(
+            &backend,
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(2)),
+            &mut || queue.pop_front(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(backend.frames.borrow().len(), 1);
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 960.0, 540.0));
+        assert_eq!(engine.history.peek(1), Some(original));
+
+        // Unanimated rapid Left, Up, Up, Up (Knob 3): lands at Center ½ in 1 OS move.
+        let backend = FakeBackend::new();
+        let mut engine = Engine::default();
+        let mut queue = VecDeque::from([
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(3)),
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(3)),
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(3)),
+        ]);
+        apply_coalesced(
+            &backend,
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(3)),
+            &mut || queue.pop_front(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(backend.frames.borrow().len(), 1);
+        assert_eq!(backend.last_frame(), Rect::new(480.0, 0.0, 960.0, 1080.0));
+        assert_eq!(engine.history.peek(1), Some(original));
+    }
+
+    #[test]
+    fn rapid_queued_burst_in_animated_mode_skips_obsolete_flight_and_keeps_original() {
+        let original = Rect::new(100.0, 100.0, 400.0, 300.0);
+
+        // Rapid Up, Up, Up already queued: animates straight to Center ⅔ without
+        // ever animating toward Maximize (width 1920) or Center ½ (width 960).
+        let backend = FakeBackend::new();
+        let mut engine = engine_with_animation();
+        let mut queue = VecDeque::from([
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+        ]);
+        animated_pipeline(
+            &backend,
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+            animation_config(),
+            &mut FixedPacer,
+            &mut || queue.pop_front(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(backend.last_frame(), Rect::new(320.0, 0.0, 1280.0, 1080.0));
+        assert!(
+            backend.frames.borrow().iter().all(|f| f.width <= 1280.5),
+            "animation must not detour toward Maximize (1920)"
+        );
+        assert_eq!(engine.history.peek(1), Some(original));
+
+        // Rapid Left, Up already queued: animates straight to TopLeft without
+        // detouring to full-height LeftHalf (height 1080).
+        let backend = FakeBackend::new();
+        let mut engine = engine_with_animation();
+        let mut queue =
+            VecDeque::from([ActionRequest::from_hotkey(WindowAction::Maximize, Some(2))]);
+        animated_pipeline(
+            &backend,
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(2)),
+            animation_config(),
+            &mut FixedPacer,
+            &mut || queue.pop_front(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 960.0, 540.0));
+        assert!(
+            backend.frames.borrow().iter().all(|f| f.height <= 540.5),
+            "animation must not detour toward full-height LeftHalf"
+        );
+        assert_eq!(engine.history.peek(1), Some(original));
+    }
+
+    #[test]
+    fn coalesced_burst_flushes_earlier_move_on_noop_and_rolls_back_on_error() {
+        // Left -> Center -> Center (NoOp in DoNothing mode) must still apply Center once.
+        let backend = FakeBackend::new();
+        let mut engine = Engine::new(Config {
+            subsequent_execution_mode: tile_core::SubsequentExecutionMode::DoNothing,
+            ..Default::default()
+        });
+        let mut queue = VecDeque::from([
+            ActionRequest::from(WindowAction::CenterHalf),
+            ActionRequest::from(WindowAction::CenterHalf),
+        ]);
+        apply_coalesced(
+            &backend,
+            &mut engine,
+            WindowAction::LeftHalf,
+            &mut || queue.pop_front(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(backend.frames.borrow().len(), 1);
+        assert_eq!(backend.last_frame(), Rect::new(480.0, 0.0, 960.0, 1080.0));
+
+        // OS error on final apply must roll back tentative history so Restore stays empty.
+        let failing = FakeBackend::new();
+        *failing.fail_set_frame_on_call.borrow_mut() = Some(1);
+        let mut engine = Engine::default();
+        let mut queue =
+            VecDeque::from([ActionRequest::from_hotkey(WindowAction::Maximize, Some(1))]);
+        assert!(apply_coalesced(
+            &failing,
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
+            &mut || queue.pop_front(),
+            &mut |_| {},
+        )
+        .is_err());
+        assert_eq!(engine.history.peek(1), None);
+    }
+
+    #[test]
+    fn focus_switch_mid_hold_in_pipeline_resets_composition_to_fresh_maximize() {
+        let backend = FakeBackend::new();
+        let mut engine = Engine::default();
+
+        // Tap 1 on Window 1 (hold 5): Maximizes Window 1.
+        apply_once(
+            &backend,
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(5)),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 1920.0, 1080.0));
+
+        // Focus changes to Window 2 while the Base modifier stays held (same hold 5).
+        *backend.focused_id.borrow_mut() = 2;
+        backend.frames.borrow_mut().clear();
+
+        // Tap 2 on Window 2 (hold 5) MUST execute plain Maximize, NOT Center ½.
+        let mut targets = Vec::new();
+        apply_once(
+            &backend,
+            &mut engine,
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(5)),
+            &mut |r| targets.push(r.target),
+        )
+        .unwrap();
+        assert_eq!(targets, vec![WindowAction::Maximize.into()]);
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 1920.0, 1080.0));
+    }
+
+    #[test]
+    fn mid_burst_query_error_after_restore_preserves_history_in_instant_and_animated_modes() {
+        let original = Rect::new(100.0, 100.0, 400.0, 300.0);
+
+        // Instant mode: window is tiled at Left ½ with saved Restore history.
+        // A burst stages Restore (tentatively forgetting history) then fails
+        // focused_window() on the next queued press -> history must roll back.
+        let backend = FakeBackend::new();
+        let mut engine = Engine::default();
+        apply_once(&backend, &mut engine, WindowAction::LeftHalf, &mut |_| {}).unwrap();
+        assert_eq!(engine.history.peek(1), Some(original));
+        let frames_before = backend.frames.borrow().len();
+
+        // Call 1 already ran during LeftHalf; call 2 serves Restore, call 3 fails.
+        *backend.fail_focused_on_call.borrow_mut() = Some(3);
+        let mut queue = VecDeque::from([ActionRequest::from(WindowAction::Maximize)]);
+        assert!(apply_coalesced(
+            &backend,
+            &mut engine,
+            WindowAction::Restore,
+            &mut || queue.pop_front(),
+            &mut |_| {},
+        )
+        .is_err());
+        assert_eq!(backend.frames.borrow().len(), frames_before);
+        assert_eq!(
+            engine.history.peek(1),
+            Some(original),
+            "failed mid-burst query must not erase Restore history"
+        );
+
+        // Animated mode: Window 1 is animating toward Left ½ (original saved).
+        // Mid-flight, a burst stages Restore then fails focused_window() on the
+        // next queued press. Landing the stranded Left ½ flight must keep the
+        // pre-Tile original frame rather than overwriting it with Left ½.
+        let backend = FakeBackend::new();
+        let mut engine = engine_with_animation();
+        let mut frame = 0usize;
+        let mut retarget_burst = VecDeque::from([
+            ActionRequest::from(WindowAction::Restore),
+            ActionRequest::from(WindowAction::Maximize),
+        ]);
+        // Call 1 starts LeftHalf; call 2 serves mid-flight Restore; call 3 fails Maximize.
+        *backend.fail_focused_on_call.borrow_mut() = Some(3);
+        assert!(animated_pipeline(
+            &backend,
+            &mut engine,
+            WindowAction::LeftHalf,
+            animation_config(),
+            &mut FixedPacer,
+            &mut || {
+                if frame < 2 {
+                    frame += 1;
+                    if frame == 2 {
+                        return retarget_burst.pop_front();
+                    }
+                    return None;
+                }
+                retarget_burst.pop_front()
+            },
+            &mut |_| {},
+        )
+        .is_err());
+        assert_eq!(
+            engine.history.peek(1),
+            Some(original),
+            "stranded flight landing after mid-burst error must preserve original frame"
+        );
+    }
+
+    #[test]
+    fn failed_land_on_window_switch_rolls_back_staged_second_window() {
+        let backend = FakeBackend::new();
+        let mut engine = engine_with_animation();
+
+        // Window 1 starts animating toward Left ½; on frame 2 focus switches to
+        // Window 2 with Maximize while landing Window 1 fails. Window 2 must not
+        // keep a tentative history entry.
+        let mut frame = 0usize;
+        let focused_id = &backend.focused_id;
+        let fail_set = &backend.fail_set_frame_on_call;
+        let set_calls = &backend.set_frame_calls;
+        let mut observed = Vec::new();
+        assert!(animated_pipeline(
+            &backend,
+            &mut engine,
+            WindowAction::LeftHalf,
+            animation_config(),
+            &mut FixedPacer,
+            &mut || {
+                frame += 1;
+                if frame == 2 {
+                    *focused_id.borrow_mut() = 2;
+                    // Next set_window_frame call is `land(Window 1)`.
+                    *fail_set.borrow_mut() = Some(*set_calls.borrow() + 1);
+                    Some(ActionRequest::from(WindowAction::Maximize))
+                } else {
+                    None
+                }
+            },
+            &mut |r| observed.push((r.target, r.outcome)),
+        )
+        .is_err());
+        assert_eq!(
+            engine.history.peek(2),
+            None,
+            "Window 2 history must be rolled back when landing Window 1 fails"
+        );
+        assert!(
+            !observed
+                .iter()
+                .any(|(t, o)| *t == WindowAction::Maximize.into() && *o == ActionOutcome::Moved),
+            "Window 2 must not be reported as moved when activation failed"
+        );
+    }
+
+    #[test]
+    fn window_switch_round_trip_in_animated_burst_uses_landed_frame() {
+        let backend = FakeBackend::new();
+        let mut engine = engine_with_animation();
+
+        // Window 1 starts animating toward Left ½; mid-flight a queued burst
+        // retargets Window 1 to Right ½, switches to Window 2 (Maximize —
+        // landing Window 1 at Right ½ and clearing the flight), then switches
+        // back to Window 1 (RightHalf). Window 1 must cycle to Right ⅔ rather
+        // than reusing the stale Left ½ in-flight frame.
+        let mut frame = 0usize;
+        let focused_id = &backend.focused_id;
+        let mut burst: VecDeque<(WindowId, ActionRequest)> = VecDeque::from([
+            (1, ActionRequest::from(WindowAction::RightHalf)),
+            (2, ActionRequest::from(WindowAction::Maximize)),
+            (1, ActionRequest::from(WindowAction::RightHalf)),
+        ]);
+
+        animated_pipeline(
+            &backend,
+            &mut engine,
+            WindowAction::LeftHalf,
+            animation_config(),
+            &mut FixedPacer,
+            &mut || {
+                if frame < 2 {
+                    frame += 1;
+                    if frame < 2 {
+                        return None;
+                    }
+                }
+                let (id, req) = burst.pop_front()?;
+                *focused_id.borrow_mut() = id;
+                Some(req)
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+
+        assert_eq!(
+            backend.window_frames.borrow().get(&2).copied(),
+            Some(Rect::new(0.0, 0.0, 1920.0, 1080.0)),
+            "Window 2 must have landed at Maximize"
+        );
+        assert_eq!(
+            backend.window_frames.borrow().get(&1).copied(),
+            Some(Rect::new(640.0, 0.0, 1280.0, 1080.0)),
+            "Window 1 must advance from landed Right ½ to Right ⅔"
+        );
     }
 }

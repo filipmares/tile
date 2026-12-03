@@ -72,12 +72,16 @@ separate keys.
   (`Left`, `Right`, `Maximize`, `Restore`, `Center Column`) and **Displays**
   (`Display Left`, `Display Right`, `Display Above`, `Display Below`) — plus
   single-hold **corner composition** (holding the base modifier and pressing a
-  side key followed by maximize or restore). Every action ships bound to a
-  default key; each group's modifier and each action's key are configurable in
-  Settings.
+  side key followed by maximize or restore) and the **vertical center axis**
+  (holding the base modifier and pressing maximize again to step from Maximize
+  through centered column widths and back to Maximize, or pressing maximize a
+  third time from a side). Eight arrow-only shortcuts ship bound by default;
+  `Center Column` ships unbound (reached via `Base + ↑, ↑` or the tray menu)
+  and remains optionally bindable in Settings. Each group's modifier and each
+  action's key are configurable in Settings.
 - Default keymap: `Control`+`Option` (macOS) or `Win` (Windows) as the base
-  modifier with the arrows and `Enter`; `Control`+`Option`+`Command` (macOS) or
-  `Win`+`Alt` (Windows) as the display modifier with the arrows.
+  modifier with the four arrows; `Control`+`Option`+`Command` (macOS) or
+  `Win`+`Alt` (Windows) as the display modifier with the four arrows.
 - Repeat cycles width for `Left`, `Right`, `Center Column`, and composed
   corners; the cycle set is configurable (½, ⅔, ¾, ¼, ⅓) and can be turned off
   entirely.
