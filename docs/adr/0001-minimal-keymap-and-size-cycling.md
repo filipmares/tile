@@ -4,7 +4,7 @@ Tile drops its 71 unbound actions (explicit thirds, fourths, sixths, ninths, dir
 
 ## Considered Options
 
-- **Keep an 80-action catalogue with freeform per-action chords**: Matches Rectangle's exhaustive direct-binding model, but clutters Settings (requiring collapsible family accordions, search, and an Advanced menu for sizing/step knobs), duplicates tray entries across explicit fractions, and breaks corner composition whenever shortcuts are rebound.
+- **Keep an 80-action catalogue with freeform per-action chords**: An exhaustive direct-binding model would clutter Settings (requiring collapsible family accordions, search, and an Advanced menu for sizing/step knobs), duplicate tray entries across explicit fractions, and break corner composition whenever shortcuts are rebound.
 - **Keep only explicit fractional-grid actions removed while retaining Move/Resize/Halve-Double**: Cuts 37 actions, yet preserves most of the UI complexity and 7 of 8 Advanced settings.
 
 ## Consequences
