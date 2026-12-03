@@ -63,8 +63,7 @@ use objc2::{class, msg_send, sel};
 use objc2_foundation::NSRect;
 
 use tile_core::{
-    ActionRequest, CornerComposer, Hotkey, Modifiers, Rect, Screen, WindowAction, WindowId,
-    WindowSnapshot,
+    ActionRequest, Hotkey, Modifiers, Rect, Screen, WindowAction, WindowId, WindowSnapshot,
 };
 
 use crate::{
@@ -1863,44 +1862,7 @@ unsafe fn display_number(screen: *mut AnyObject, key: &CFString) -> Option<u32> 
 struct HotkeyState {
     sender: Mutex<Sender<ActionRequest>>,
     actions: Mutex<HashMap<u32, (Hotkey, WindowAction)>>,
-    compose: Mutex<Composition>,
-}
-
-/// Corner composition across Carbon hotkey presses.
-///
-/// Carbon reports presses only — no key-ups and no modifier changes — so a
-/// new hold is detected by asking CoreGraphics whether any modifier changed
-/// since the previous press.
-#[derive(Default)]
-struct Composition {
-    composer: CornerComposer,
-    last_press: Option<Instant>,
-    hold: u64,
-}
-
-impl Composition {
-    fn press(&mut self, hotkey: Hotkey, action: WindowAction) -> ActionRequest {
-        let now = Instant::now();
-        // SAFETY: plain scalar query with no preconditions.
-        let since_flags = unsafe {
-            ffi::CGEventSourceSecondsSinceLastEventType(
-                ffi::kCGEventSourceStateCombinedSessionState,
-                ffi::kCGEventFlagsChanged,
-            )
-        };
-        let flags_changed = Duration::try_from_secs_f64(since_flags)
-            .ok()
-            .and_then(|ago| now.checked_sub(ago));
-        let new_hold = match (self.last_press, flags_changed) {
-            (Some(last), Some(changed)) => changed > last,
-            _ => true,
-        };
-        if new_hold {
-            self.hold = self.hold.wrapping_add(1);
-        }
-        self.last_press = Some(now);
-        self.composer.press(hotkey, action, self.hold)
-    }
+    holds: Mutex<MacHoldTracker>,
 }
 
 /// Carbon registrations plus the bindings they serve.
@@ -2188,7 +2150,7 @@ impl MacHotkeyBackend {
         let state = Arc::new(HotkeyState {
             sender: Mutex::new(events),
             actions: Mutex::new(HashMap::new()),
-            compose: Mutex::new(Composition::default()),
+            holds: Mutex::new(MacHoldTracker::default()),
         });
         Ok(Self {
             registrar: Arc::new(Mutex::new(Registrar {
@@ -2214,6 +2176,10 @@ impl MacHotkeyBackend {
         if self.handler != 0 {
             return Ok(());
         }
+        // Carbon delivers `kEventHotKeyPressed` strictly once per physical
+        // key-down (never on OS key auto-repeat, unlike `kEventRawKeyRepeat`),
+        // so holding a shortcut such as `⌃⌥↑` cannot auto-repeat into the
+        // vertical center column.
         let spec = ffi::EventTypeSpec {
             eventClass: ffi::kEventClassKeyboard,
             eventKind: ffi::kEventHotKeyPressed,
@@ -2276,8 +2242,8 @@ impl HotkeyBackend for MacHotkeyBackend {
         self.ensure_handler_installed()?;
         self.ensure_observer_installed();
         let mut registrar = lock_registrar(&self.registrar);
-        if let Ok(mut compose) = registrar.state.compose.lock() {
-            compose.composer.set_base_modifiers(compose_modifiers);
+        if let Ok(mut holds) = registrar.state.holds.lock() {
+            holds.set_base_modifiers(compose_modifiers);
         }
         let statuses = registrar.register(bindings);
         Ok(registrar.report(statuses))
@@ -2350,12 +2316,18 @@ extern "C" fn hotkey_handler(
         .ok()
         .and_then(|map| map.get(&hotkey_id.id).copied());
     if let Some((hotkey, action)) = bound {
-        let request = match state.compose.lock() {
-            Ok(mut compose) => compose.press(hotkey, action),
-            Err(_) => action.into(),
-        };
+        let hold = state.holds.lock().ok().and_then(|mut holds| {
+            // SAFETY: plain scalar query with no preconditions.
+            let since_flags = unsafe {
+                ffi::CGEventSourceSecondsSinceLastEventType(
+                    ffi::kCGEventSourceStateCombinedSessionState,
+                    ffi::kCGEventFlagsChanged,
+                )
+            };
+            holds.hold_for(hotkey.modifiers, Instant::now(), since_flags)
+        });
         if let Ok(sender) = state.sender.lock() {
-            let _ = sender.send(request);
+            let _ = sender.send(ActionRequest::from_hotkey(action, hold));
         }
     }
     ffi::noErr

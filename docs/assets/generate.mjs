@@ -432,15 +432,16 @@ function renderSizeCycleSvg(themeName) {
     `  <line x1="24" y1="216" x2="816" y2="216" stroke="${t.border}" stroke-width="1"/>`
   );
 
-  // Row 2: Center column (Enter)
+  // Row 2: Center column (hold modifier, ↑ again after Maximize)
   const r2Y = 234;
   const r2Mid = r2Y + dispH / 2;
   body.push(
-    keycap(24, r2Y + 14, 72, 32, "Enter", t, { active: true, fontSize: 13 })
+    keycap(24, r2Y + 14, 38, 32, "↑", t, { fontSize: 15 }),
+    keycap(68, r2Y + 14, 38, 32, "↑", t, { active: true, fontSize: 15 })
   );
   body.push(
     `  <text x="24" y="${r2Y + 67}" font-family="${esc(FONT_STACK)}" font-size="13" font-weight="600" fill="${t.text}">Center column</text>`,
-    `  <text x="24" y="${r2Y + 84}" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.textDim}">full height, centred</text>`
+    `  <text x="24" y="${r2Y + 84}" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.textDim}">hold, ↑ after Maximize</text>`
   );
 
   const centerSteps = [
@@ -458,9 +459,9 @@ function renderSizeCycleSvg(themeName) {
     },
     {
       pane: { x: 1 / 3, y: 0, w: 1 / 3, h: 1 },
-      ghost: { x: 0.25, y: 0, w: 0.5, h: 1 },
+      ghost: { x: 0, y: 0, w: 1, h: 1 },
       frac: "⅓",
-      label: "Center third  ·  ↻ ½",
+      label: "Center third  ·  ↻ Max",
     },
   ];
 
@@ -487,7 +488,7 @@ function renderSizeCycleSvg(themeName) {
       const gx2 = xs[i + 1] - 10;
       const gcx = (gx1 + gx2) / 2;
       body.push(
-        keycap(gcx - 13, r2Mid - 28, 26, 20, "↵", t, {
+        keycap(gcx - 13, r2Mid - 28, 26, 20, "↑", t, {
           fontSize: 11.5,
           radius: 4.5,
         })
@@ -508,7 +509,7 @@ function renderSizeCycleSvg(themeName) {
     W,
     H,
     "Tile size cycling diagram",
-    "Repeating left or right arrow cycles a side pane through half, two thirds, and third, then repeats. Repeating Enter cycles a full-height centered column through the same widths.",
+    "Repeating left or right arrow cycles a side pane through half, two thirds, and third, then repeats. Keeping the base modifier held after Maximize and pressing Up cycles a full-height centered column through the same widths before looping back to Maximize.",
     defs.join("\n"),
     body.join("\n")
   );
@@ -716,7 +717,7 @@ function renderCornerCompositionSvg(themeName) {
     if (d.defs) defs.push(d.defs);
     body.push(d.svg);
     body.push(
-      `  <text x="${rightX + dispW / 2}" y="${topY + dispH + 18}" text-anchor="middle" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.textDim}">Ends composition</text>`
+      `  <text x="${rightX + dispW / 2}" y="${topY + dispH + 18}" text-anchor="middle" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.textDim}">↑ again → Center column</text>`
     );
   }
 
@@ -757,7 +758,7 @@ function renderCornerCompositionSvg(themeName) {
     W,
     H,
     "Tile corner composition state diagram",
-    "Keep the base modifier held after pressing left or right arrow. Up and down step between Top corner, Full height, and Bottom corner while preserving width. Same side arrow cycles corner width, opposite arrow resets to the opposite full half, and pushing past top maximizes or past bottom restores and ends composition.",
+    "Keep the base modifier held after pressing left or right arrow. Up and down step between Top corner, Full height, and Bottom corner while preserving width. Same side arrow cycles corner width, opposite arrow resets to the opposite full half, pushing past top maximizes and continues into Center Column on further Up presses, and pushing past bottom restores and ends composition.",
     defs.join("\n"),
     body.join("\n")
   );

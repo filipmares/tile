@@ -351,15 +351,95 @@ pub(crate) fn summarize_hotkey_recovery(
     summary
 }
 
+/// Tracks whether consecutive Carbon hotkey presses belong to the same
+/// modifier hold.
+///
+/// Carbon reports presses only (`kEventHotKeyPressed` fires once on initial
+/// key-down and never on OS key auto-repeat) with no modifier-release
+/// callbacks, so a new hold is detected by comparing the time of the most
+/// recent `kCGEventFlagsChanged` event against the previous press.
+#[derive(Debug, Default)]
+pub(crate) struct MacHoldTracker {
+    base_modifiers: Option<tile_core::Modifiers>,
+    last_press: Option<std::time::Instant>,
+    hold: u64,
+}
+
+impl MacHoldTracker {
+    pub(crate) fn set_base_modifiers(&mut self, base_modifiers: Option<tile_core::Modifiers>) {
+        self.base_modifiers = base_modifiers;
+        self.last_press = None;
+        self.hold = self.hold.wrapping_add(1);
+    }
+
+    pub(crate) fn hold_for(
+        &mut self,
+        hotkey_modifiers: tile_core::Modifiers,
+        now: std::time::Instant,
+        seconds_since_flags_changed: f64,
+    ) -> Option<u64> {
+        let flags_changed = std::time::Duration::try_from_secs_f64(seconds_since_flags_changed)
+            .ok()
+            .and_then(|ago| now.checked_sub(ago));
+        let new_hold = match (self.last_press, flags_changed) {
+            (Some(last), Some(changed)) => changed > last,
+            _ => true,
+        };
+        if new_hold {
+            self.hold = self.hold.wrapping_add(1);
+        }
+        self.last_press = Some(now);
+        (self.base_modifiers == Some(hotkey_modifiers)).then_some(self.hold)
+    }
+}
+
 #[cfg(test)]
 mod pure_tests {
     use super::{
         carbon_key_code, carbon_modifiers, flip_rect, foreign_normal_windows,
         hotkey_registration_failure_reason, should_reregister_hotkeys, summarize_hotkey_recovery,
-        CgWindowInfo, HotkeyRecoverySummary, EVENT_HOT_KEY_EXISTS_ERR,
+        CgWindowInfo, HotkeyRecoverySummary, MacHoldTracker, EVENT_HOT_KEY_EXISTS_ERR,
     };
     use crate::{HotkeyBinding, HotkeyBindingStatus, HotkeyRoute};
+    use std::time::{Duration, Instant};
     use tile_core::{Hotkey, KeyCode, Modifiers, Rect, WindowAction};
+
+    // ----- modifier hold tracking ------------------------------------------
+
+    #[test]
+    fn mac_hold_tracker_keeps_hold_until_flags_change_or_modifiers_differ() {
+        let base = Modifiers::CONTROL | Modifiers::ALT;
+        let display = base | Modifiers::META;
+        let mut tracker = MacHoldTracker::default();
+        tracker.set_base_modifiers(Some(base));
+
+        let t0 = Instant::now();
+        // Modifier held for 200ms before press 1.
+        let h1 = tracker.hold_for(base, t0, 0.20);
+        assert!(h1.is_some());
+
+        // Press 2 arrives 150ms later; last flags change was 350ms ago (before press 1).
+        let t1 = t0 + Duration::from_millis(150);
+        let h2 = tracker.hold_for(base, t1, 0.35);
+        assert_eq!(h2, h1, "same hold when no modifier changed in between");
+
+        // Display modifier press returns None and advances last_press.
+        let t2 = t1 + Duration::from_millis(100);
+        assert_eq!(tracker.hold_for(display, t2, 0.02), None);
+
+        // Modifier released & re-pressed 20ms before press 3 -> new hold.
+        let t3 = t2 + Duration::from_millis(200);
+        let h3 = tracker.hold_for(base, t3, 0.02);
+        assert!(h3.is_some());
+        assert_ne!(h3, h1);
+
+        // Disabling composition returns None.
+        tracker.set_base_modifiers(None);
+        assert_eq!(
+            tracker.hold_for(base, t3 + Duration::from_millis(50), 0.50),
+            None
+        );
+    }
 
     // ----- hotkey recovery -------------------------------------------------
 

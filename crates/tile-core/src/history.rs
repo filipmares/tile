@@ -29,9 +29,29 @@ pub struct WindowHistory {
     clock: u64,
 }
 
+/// Opaque snapshot of one window's history record, used to roll back a
+/// tentative commit if an OS move fails.
+#[derive(Debug, Clone)]
+pub(crate) struct SavedHistoryEntry(Option<Entry>);
+
 impl WindowHistory {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn snapshot(&self, id: WindowId) -> SavedHistoryEntry {
+        SavedHistoryEntry(self.entries.get(&id).cloned())
+    }
+
+    pub(crate) fn restore(&mut self, id: WindowId, saved: SavedHistoryEntry) {
+        match saved.0 {
+            Some(entry) => {
+                self.entries.insert(id, entry);
+            }
+            None => {
+                self.entries.remove(&id);
+            }
+        }
     }
 
     /// Records that Tile is about to move `id` from `before` to `after`.

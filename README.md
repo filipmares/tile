@@ -16,9 +16,10 @@ The first-run guide offers **Launch Tile when I log in**, enabled by default so
 the shortcuts are ready after a restart. The same setting remains available in
 Settings and is restored to on by **Restore defaults**.
 
-> **Status: early days.** Tile focuses on nine keyboard actions across two
-> configurable modifiers — left, right, center column, maximize, restore, and
-> directional display moves — plus single-hold corner composition and repeat
+> **Status: early days.** Tile focuses on eight default arrow-only shortcuts
+> across two configurable modifiers — left, right, maximize, restore, and
+> directional display moves — plus single-hold corner and center-column
+> composition, an optionally bindable direct `Center Column` action, and repeat
 > size cycling. Per-app rules and drag-snapping are not built yet. This README
 > documents only what actually works today.
 
@@ -37,10 +38,9 @@ Hold the **Base modifier**, then press:
 | Key             | Action                                                             |
 | --------------- | ------------------------------------------------------------------ |
 | `←` `→`         | **Left / Right** — half, then two thirds, then a third ([see below](#press-it-again-to-change-the-size)) |
-| `↑`             | **Maximize**                                                       |
+| `↑`             | **Maximize**; keep holding and press `↑` again for **Center Column** (`½ → ⅔ → ⅓ → Maximize`) |
 | `↓`             | **Restore** to the window's previous position                      |
-| `←` / `→` then `↑` / `↓` | **Corner** — top or bottom of that side, keeping its width |
-| `Enter`         | **Center Column** — full height, centred; repeat to cycle its width |
+| `←` / `→` then `↑` / `↓` | **Corner** — top or bottom of that side, keeping its width (`↑` past a top corner maximizes and continues into **Center Column**) |
 
 Hold the **Display modifier**, then press an arrow to move a window to an
 adjacent display while keeping its slot:
@@ -50,14 +50,19 @@ adjacent display while keeping its slot:
 | **macOS** `Control`+`Option`+`Command`+`←` `→` `↑` `↓` | **Display Left / Right / Above / Below** — same slot |
 | **Windows** `Win`+`Alt`+`←` `→` `↑` `↓` | **Display Left / Right / Above / Below** — same slot |
 
-That is the entire keymap — **the arrows, `Enter`, and the display moves.**
-Both platforms keep the same shape, with the modifier held in the left hand and
-the keys in the right.
+That is the entire default keymap — **just the four arrow keys across two
+modifiers.** Both platforms keep the same shape, with the modifier held in the
+left hand and the arrows in the right.
 
 The horizontal pair places the window and carries every width, because repeating
 a placement key cycles its size (`½ → ⅔ → ⅓`, [see below](#press-it-again-to-change-the-size)).
-The vertical pair is the bigger/undo axis: `↑` maximizes and `↓` restores the
-window.
+The vertical pair is the center/maximize/undo axis: on a fresh hold, `↑` always
+maximizes and `↓` restores the window. Keep the **Base modifier** held after
+`↑` and press `↑` again to step into a full-height **Center Column** (`½ → ⅔ →
+⅓`) before looping back through **Maximize** (when size cycling is disabled,
+repeating `↑` toggles cleanly between **Maximize** and **Center Column ½**).
+While in the vertical center axis, `↓` restores the window and ends
+composition, and `←` / `→` immediately snaps to that side.
 
 Corners are composed rather than bound separately. Keep the **Base modifier**
 held, press your `Left` or `Right` key (as often as you like, to pick a width),
@@ -65,21 +70,24 @@ then your `Maximize` or `Restore` key: the window moves to that side's top or
 bottom corner at the width it had. While the modifier is still held, pressing
 that side's key cycles the corner's width, and the opposite side key resets to a
 full-height placement on the other side. Vertically, `Maximize` and `Restore`
-step along `Top ↔ Full ↔ Bottom` keeping the current width, while pushing past
-the ends — `Maximize` from a top corner or `Restore` from a bottom corner —
-maximizes or restores and ends composition. Let go of the modifier and
-`Maximize`/`Restore` resume their plain meaning. Corner composition follows
-whatever **Base modifier** and `Left` / `Right` / `Maximize` / `Restore` keys
-you configure in Settings.
+step along `Top ↔ Full ↔ Bottom` keeping the current width: pushing past a top
+corner with `Maximize` maximizes and enters the vertical center axis (so a
+third `↑` from a side lands in **Center Column**), while pushing past a bottom
+corner with `Restore` restores and ends composition. Let go of the modifier (or
+switch windows) and `Maximize`/`Restore` resume their plain meaning. Single-hold
+composition follows whatever **Base modifier** and `Left` / `Right` /
+`Maximize` / `Restore` keys you configure in Settings.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/corner-composition-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/corner-composition-light.svg">
-  <img alt="Corner composition state diagram: keep the base modifier (Control+Option on macOS, Win on Windows) held after pressing Left or Right arrow; Up and Down step vertically along Top corner, Full height, and Bottom corner while preserving width; same-side arrow cycles corner width, opposite-side arrow resets to the opposite full half, and pushing past top maximizes or past bottom restores and ends composition." src="docs/assets/corner-composition-light.svg" width="840">
+  <img alt="Corner composition state diagram: keep the base modifier (Control+Option on macOS, Win on Windows) held after pressing Left or Right arrow; Up and Down step vertically along Top corner, Full height, and Bottom corner while preserving width; same-side arrow cycles corner width, opposite-side arrow resets to the opposite full half, pushing past top maximizes and continues into Center Column on further Up presses, and pushing past bottom restores and ends composition." src="docs/assets/corner-composition-light.svg" width="840">
 </picture>
 
-`Enter` (Return) centres a full-height column and cycles its width the same way
-the side keys do.
+**Center Column** is unbound by default because `Base + ↑, ↑` reaches it without
+leaving the arrow keys, and it remains directly clickable in the tray/menu-bar
+menu (and optionally bindable to its own key in Settings if you prefer a
+dedicated shortcut).
 
 In **Settings ▸ Shortcuts**, choose each group's modifier from platform presets
 (or pick **Custom…** to toggle individual modifier keys) and click any action's
@@ -88,7 +96,7 @@ key to rebind or clear it.
 ### The tray and menu-bar menu
 
 The tray (Windows) or menu-bar (macOS) menu offers the nine actions directly,
-each showing its current shortcut:
+each showing its current shortcut (if bound):
 
 ```text
 Left · Right · Center Column
@@ -104,12 +112,13 @@ that was frontmost before the menu opened.
 
 Pressing the same shortcut again changes the size. `Left`, `Right`, `Center
 Column`, and composed corners **cycle through sizes**: half, two thirds, third,
-then back to half. Corners cycle their width while keeping their half height.
+then back to half (or back through `Maximize` when stepping along `Base + ↑`).
+Corners cycle their width while keeping their half height.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/size-cycle-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/size-cycle-light.svg">
-  <img alt="Size cycling diagram: repeating Left or Right arrow cycles a side pane through half, two thirds, and third before repeating; repeating Enter cycles a full-height centered column through the same widths, with dashed outlines showing the next step." src="docs/assets/size-cycle-light.svg" width="840">
+  <img alt="Size cycling diagram: repeating Left or Right arrow cycles a side pane through half, two thirds, and third before repeating; continuing to press Up while holding the base modifier steps from Maximize through a centered column at half, two thirds, and third before looping back to Maximize, with dashed outlines showing the next step." src="docs/assets/size-cycle-light.svg" width="840">
 </picture>
 
 The sizes are configurable in Settings ▸ Behaviour ▸ Repeating shortcuts — ½,
@@ -200,8 +209,9 @@ provide:
 
 - overriding a shortcut Windows already owns, including the default
   `Win`+Arrow set that **replaces Aero Snap**;
-- distinguishing main Enter from numpad Enter;
-- tracking modifier releases for single-hold **corner composition**.
+- distinguishing main Enter from numpad Enter (when bound);
+- tracking modifier releases for single-hold **corner and center-column
+  composition**.
 
 Assigning a shortcut means Tile claims it exclusively whenever Windows permits.
 Tile chooses the mechanism automatically: ordinary shortcuts are registered,

@@ -84,6 +84,19 @@ const STRINGS = {
     `Hold ${mods}, press ${sides} then ${verticals} for a corner on that side.`,
   cornerInactive:
     "Assign Left or Right together with Maximize or Restore to compose corners.",
+  centerLabel: "Center Column",
+  centerGesture: (mods: string, maxKey: string) =>
+    `Hold ${mods}, press ${maxKey} again for a centered column (keep pressing to cycle widths).`,
+  centerGestureWithDirect: (
+    mods: string,
+    maxKey: string,
+    directChord: string,
+  ) =>
+    `Hold ${mods}, press ${maxKey} again for a centered column (keep pressing to cycle widths), or use ${directChord} directly.`,
+  centerDirectOnly: (directChord: string) =>
+    `Use ${directChord} directly, or assign Maximize to compose a centered column.`,
+  centerInactive:
+    "Assign Maximize to compose a centered column, or bind Center Column directly.",
 };
 
 function listLabels(labels: string[]): string {
@@ -349,17 +362,27 @@ function renderGroups(cfg: Config): void {
   }
 }
 
+function renderHintRow(label: string, body: string): HTMLDivElement {
+  const row = document.createElement("div");
+  row.className = "corner-hint__row";
+
+  const title = document.createElement("span");
+  title.className = "corner-hint__label";
+  title.textContent = label;
+
+  const text = document.createElement("span");
+  text.className = "corner-hint__text";
+  text.textContent = body;
+
+  row.append(title, text);
+  return row;
+}
+
 function renderCornerHint(cfg: Config, mac: boolean): HTMLDivElement {
   const hint = document.createElement("div");
   hint.className = "corner-hint";
 
-  const title = document.createElement("span");
-  title.className = "corner-hint__label";
-  title.textContent = STRINGS.cornerLabel;
-
-  const text = document.createElement("span");
-  text.className = "corner-hint__text";
-
+  const mods = formatModifiers(cfg.placementModifiers, mac);
   const sides = (["left-half", "right-half"] as const)
     .map((id) => cfg.keys[id])
     .filter((k): k is KeyCode => Boolean(k))
@@ -369,17 +392,32 @@ function renderCornerHint(cfg: Config, mac: boolean): HTMLDivElement {
     .filter((k): k is KeyCode => Boolean(k))
     .map(formatKey);
 
-  if (sides.length > 0 && verticals.length > 0) {
-    text.textContent = STRINGS.cornerGesture(
-      formatModifiers(cfg.placementModifiers, mac),
-      sides.join(" or "),
-      verticals.join(" or "),
-    );
+  const cornerText =
+    sides.length > 0 && verticals.length > 0
+      ? STRINGS.cornerGesture(mods, sides.join(" or "), verticals.join(" or "))
+      : STRINGS.cornerInactive;
+
+  const maxKey = cfg.keys["maximize"] ? formatKey(cfg.keys["maximize"]) : null;
+  const centerRaw = cfg.keys["center-half"] ?? null;
+  const directCenter = centerRaw
+    ? formatHotkey({ modifiers: cfg.placementModifiers, key: centerRaw })
+    : null;
+
+  let centerText: string;
+  if (maxKey && directCenter) {
+    centerText = STRINGS.centerGestureWithDirect(mods, maxKey, directCenter);
+  } else if (maxKey) {
+    centerText = STRINGS.centerGesture(mods, maxKey);
+  } else if (directCenter) {
+    centerText = STRINGS.centerDirectOnly(directCenter);
   } else {
-    text.textContent = STRINGS.cornerInactive;
+    centerText = STRINGS.centerInactive;
   }
 
-  hint.append(title, text);
+  hint.append(
+    renderHintRow(STRINGS.cornerLabel, cornerText),
+    renderHintRow(STRINGS.centerLabel, centerText),
+  );
   return hint;
 }
 

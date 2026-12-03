@@ -208,8 +208,8 @@ pub trait WindowBackend: Send {
 /// [`HotkeyBackend::apply`] may be called from any thread.
 pub trait HotkeyBackend: Send {
     /// Replaces the full set of registered hotkeys and updates the modifier
-    /// combination used for single-hold corner composition (`None` disables
-    /// corner composition).
+    /// combination used for single-hold composition (corners and the vertical
+    /// center axis; `None` disables single-hold composition).
     ///
     /// This is intentionally all-or-nothing per call: the backend unregisters
     /// everything it previously held and then registers `bindings`, so the
