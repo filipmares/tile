@@ -104,8 +104,7 @@ separate keys.
   assets in `apps/tile/icons`.
 - Voice is plain, specific and unembellished — the README's register. It states
   what works, names what does not, and does not sell.
-- Tile is MIT-licensed and openly credits [Rectangle](https://github.com/rxhanson/Rectangle)
-  as inspiration while being an independent Rust implementation.
+- Tile is an independent Rust window manager, released under the MIT license.
 
 ## Evidence on Hand
 

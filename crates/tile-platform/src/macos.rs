@@ -194,8 +194,7 @@ mod ffi {
         ) -> AXError;
 
         /// Private-but-universally-used SPI that yields the `CGWindowID` for an
-        /// AX element. Rectangle and essentially every window manager relies on
-        /// it. See `AXExtension.swift` in the reference implementation.
+        /// AX element. Window managers commonly use this private API.
         ///
         /// Risk: being an underscore-prefixed private symbol, Apple could
         /// remove it. We fall back to a hash-derived id when it fails
@@ -489,7 +488,7 @@ fn set_bool(element: ffi::AXUIElementRef, name: &str, value: bool) -> ffi::AXErr
 /// Prefers the real `CGWindowID` via the private `_AXUIElementGetWindow`. When
 /// that is unavailable it falls back to the element's `CFHash`, tagged with the
 /// high bit so derived ids can never collide with real window-server ids (which
-/// are small incrementing integers). This mirrors Rectangle's approach.
+/// are small incrementing integers).
 fn window_id(element: ffi::AXUIElementRef) -> WindowId {
     let mut cg_window_id: u32 = 0;
     // SAFETY: `element` is a valid AX window element; `cg_window_id` is a valid
@@ -531,9 +530,8 @@ struct FrontWindow {
 
 /// True when `element`'s `AXSubrole` marks it as a standard, movable window.
 ///
-/// A window that reports no subrole at all is treated as standard, matching
-/// Rectangle, which only *excludes* known non-standard subroles (sheets,
-/// popovers, dialogs, ...).
+/// A window that reports no subrole at all is treated as standard; known
+/// non-standard subroles (sheets, popovers, dialogs, ...) are excluded.
 fn is_standard_window(element: ffi::AXUIElementRef) -> bool {
     match copy_string(element, "AXSubrole") {
         Some(subrole) => subrole == "AXStandardWindow",
