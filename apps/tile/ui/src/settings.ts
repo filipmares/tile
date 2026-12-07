@@ -28,13 +28,9 @@ import { confirmDialog } from "./confirm";
 import { dom } from "./dom";
 import { resetErrorMessage, settingsErrorMessage } from "./errors";
 import {
-  cancelRecordingInPlace,
   listenForHotkeyStatus,
-  listenForCapturedHotkeys,
   refreshHotkeyStatus,
   renderBindings,
-  resetCustomModifierGroups,
-  setRecordingStatus,
 } from "./shortcuts";
 import { config, setConfig } from "./state";
 import {
@@ -143,8 +139,6 @@ export async function renderWholeConfig(latest: boolean): Promise<void> {
 async function restoreDefaults(): Promise<void> {
   // Every reset supersedes earlier feedback, including the half-success
   // where only launch at login stays put; `reset-error` reports the outcome.
-  cancelRecordingInPlace();
-  setRecordingStatus("");
   for (const target of [
     dom.bindingError,
     dom.cyclingError,
@@ -167,7 +161,6 @@ async function restoreDefaults(): Promise<void> {
   // reply.
   if (saved === null) {
     setResetStatus(STRINGS.defaultsRestored);
-    resetCustomModifierGroups();
     await renderWholeConfig(false);
     return;
   }
@@ -177,7 +170,6 @@ async function restoreDefaults(): Promise<void> {
   dom.undoReset.hidden = false;
   undoTimer = window.setTimeout(clearUndo, UNDO_WINDOW_MS);
   setResetStatus(STRINGS.undoOffered);
-  resetCustomModifierGroups();
   await renderWholeConfig(true);
 }
 
@@ -208,7 +200,6 @@ async function undoRestoreDefaults(): Promise<void> {
   );
   if (saved === false) return;
   setResetStatus(STRINGS.undone);
-  resetCustomModifierGroups();
   await renderWholeConfig(saved !== null);
 }
 
@@ -216,14 +207,13 @@ function renderBehaviour(): void {
   if (!config) return;
   const g = config.gap;
   dom.gapWindow.value = String(g.window);
-  dom.gapWindowNumber.value = String(g.window);
   dom.gapEdgeTop.value = String(g.edgeTop);
   dom.gapEdgeBottom.value = String(g.edgeBottom);
   dom.gapEdgeLeft.value = String(g.edgeLeft);
   dom.gapEdgeRight.value = String(g.edgeRight);
   dom.gapSkipTop.checked = g.skipTopEdge;
   dom.gapMainOnly.checked = g.mainScreenOnly;
-  dom.subsequentMode.value = config.subsequentExecutionMode;
+  dom.cycleEnabled.checked = config.subsequentExecutionMode === "cycle-sizes";
   renderCycleSizes(config);
   dom.animate.checked = config.animation.enabled;
   mirrorAnimationDuration(String(config.animation.durationMs));
@@ -293,43 +283,49 @@ async function bootConfigRecovery(): Promise<void> {
   });
 }
 
-/** Builds the cycle-size checkboxes once, then reflects the saved selection. */
+/** Builds the cycle-size pill toggles once, then reflects the saved selection. */
 function renderCycleSizes(cfg: Config): void {
   if (dom.cycleSizesGrid.childElementCount === 0) {
     for (const size of CYCLE_SIZES) {
-      const label = document.createElement("label");
-      label.className = "field__sub";
-      label.htmlFor = `cycle-size-${size.id}`;
-      label.textContent = size.label;
-
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.id = `cycle-size-${size.id}`;
-      input.dataset.size = size.id;
-      input.addEventListener("change", () => void commitCycling());
-
-      dom.cycleSizesGrid.append(label, input);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.id = `cycle-size-${size.id}`;
+      button.className = "size-pill";
+      button.dataset.size = size.id;
+      button.textContent = size.label;
+      button.setAttribute("aria-pressed", "false");
+      button.addEventListener("click", () => {
+        const nextPressed = button.getAttribute("aria-pressed") !== "true";
+        button.setAttribute("aria-pressed", String(nextPressed));
+        button.classList.toggle("size-pill--on", nextPressed);
+        void commitCycling();
+      });
+      dom.cycleSizesGrid.append(button);
     }
   }
 
   const selected = new Set(cfg.cycleSizes);
-  for (const input of cycleSizeInputs()) {
-    input.checked = selected.has(input.dataset.size as CycleSize);
+  for (const button of cycleSizeButtons()) {
+    const on = selected.has(button.dataset.size as CycleSize);
+    button.setAttribute("aria-pressed", String(on));
+    button.classList.toggle("size-pill--on", on);
   }
   // With cycling switched off the sizes have no effect, so say so rather than
   // leaving controls that silently do nothing.
   dom.cycleSizes.disabled = cfg.subsequentExecutionMode !== "cycle-sizes";
 }
 
-function cycleSizeInputs(): HTMLInputElement[] {
-  return [...dom.cycleSizesGrid.querySelectorAll<HTMLInputElement>("input")];
+function cycleSizeButtons(): HTMLButtonElement[] {
+  return [...dom.cycleSizesGrid.querySelectorAll<HTMLButtonElement>("button")];
 }
 
 async function commitCycling(): Promise<void> {
-  const mode = dom.subsequentMode.value as SubsequentExecutionMode;
-  const sizes = cycleSizeInputs()
-    .filter((input) => input.checked)
-    .map((input) => input.dataset.size as CycleSize);
+  const mode: SubsequentExecutionMode = dom.cycleEnabled.checked
+    ? "cycle-sizes"
+    : "do-nothing";
+  const sizes = cycleSizeButtons()
+    .filter((button) => button.getAttribute("aria-pressed") === "true")
+    .map((button) => button.dataset.size as CycleSize);
   if (await saveSetting(dom.cyclingError, () => setCycling(mode, sizes))) {
     renderBehaviour();
   }
@@ -360,22 +356,11 @@ async function commitGaps(): Promise<void> {
   }
 }
 
-/** Keeps the window-gap slider and its number field in sync while dragging. */
-function mirrorWindowGap(raw: string): void {
-  const gap = clampGap(Number(raw));
-  dom.gapWindow.value = String(gap);
-  dom.gapWindowNumber.value = String(gap);
-}
-
 /**
- * Clamps a typed or dragged duration into the range the core crate enforces on
- * save. These bounds match `MIN_ANIMATION_DURATION_MS` and
- * `MAX_ANIMATION_DURATION_MS`, but this is presentation only: `normalize`
- * clamps again on the way to disk and remains the real guard.
- *
- * An empty or unparseable field falls back to the saved value rather than the
- * minimum, so clearing the box and tabbing away restores what was there
- * instead of silently snapping to 40 ms.
+ * Clamps a duration into the range the core crate enforces on save. These
+ * bounds match `MIN_ANIMATION_DURATION_MS` and `MAX_ANIMATION_DURATION_MS`,
+ * but this is presentation only: `normalize` clamps again on the way to disk
+ * and remains the real guard.
  */
 function clampAnimationDuration(raw: string): number {
   const parsed = Number(raw.trim());
@@ -385,17 +370,17 @@ function clampAnimationDuration(raw: string): number {
   return Math.round(Math.min(1000, Math.max(40, parsed)));
 }
 
-/** Puts a settled duration into both controls. */
+/** Puts a settled duration into the slider and live readout. */
 function mirrorAnimationDuration(raw: string): void {
-  const ms = String(clampAnimationDuration(raw));
-  dom.animationDuration.value = ms;
-  dom.animationDurationNumber.value = ms;
+  const ms = clampAnimationDuration(raw);
+  dom.animationDuration.value = String(ms);
+  dom.animationDurationValue.textContent = `${ms} ms`;
 }
 
 /** Duration is meaningless while animation is off, so it follows the toggle. */
 function setAnimationDurationEnabled(enabled: boolean): void {
   dom.animationDuration.disabled = !enabled;
-  dom.animationDurationNumber.disabled = !enabled;
+  dom.animationDurationWrap.classList.toggle("slider-wrap--disabled", !enabled);
 }
 
 async function commitAnimationDuration(): Promise<void> {
@@ -491,15 +476,8 @@ async function refreshPermission(): Promise<void> {
 }
 
 function wireEvents(): void {
-  dom.gapWindow.addEventListener("input", () =>
-    mirrorWindowGap(dom.gapWindow.value),
-  );
-  dom.gapWindow.addEventListener("change", () => void commitGaps());
-  dom.gapWindowNumber.addEventListener("input", () =>
-    mirrorWindowGap(dom.gapWindowNumber.value),
-  );
-  dom.gapWindowNumber.addEventListener("change", () => void commitGaps());
   for (const input of [
+    dom.gapWindow,
     dom.gapEdgeTop,
     dom.gapEdgeBottom,
     dom.gapEdgeLeft,
@@ -509,7 +487,7 @@ function wireEvents(): void {
   }
   dom.gapSkipTop.addEventListener("change", () => void commitGaps());
   dom.gapMainOnly.addEventListener("change", () => void commitGaps());
-  dom.subsequentMode.addEventListener("change", () => void commitCycling());
+  dom.cycleEnabled.addEventListener("change", () => void commitCycling());
   dom.animate.addEventListener("change", async () => {
     const enabled = dom.animate.checked;
     if (await saveSetting(dom.motionError, () => setAnimation(enabled))) {
@@ -517,8 +495,6 @@ function wireEvents(): void {
     }
   });
 
-  // Dragging the slider only ever produces an in-range value, so both controls
-  // can track it live.
   dom.animationDuration.addEventListener("input", () =>
     mirrorAnimationDuration(dom.animationDuration.value),
   );
@@ -527,27 +503,12 @@ function wireEvents(): void {
     () => void commitAnimationDuration(),
   );
 
-  // Typing is different. Rewriting the field on every keystroke would turn "2"
-  // into "40" before the user could finish typing "200", so while the edit is
-  // in progress only the slider follows along. The field itself is normalized
-  // once the edit is committed on blur or Enter.
-  dom.animationDurationNumber.addEventListener("input", () => {
-    dom.animationDuration.value = String(
-      clampAnimationDuration(dom.animationDurationNumber.value),
-    );
-  });
-  dom.animationDurationNumber.addEventListener("change", () => {
-    mirrorAnimationDuration(dom.animationDurationNumber.value);
-    void commitAnimationDuration();
-  });
-
   dom.launch.addEventListener("change", () => {
     const enabled = dom.launch.checked;
     void saveSetting(dom.launchError, () => setLaunchOnLogin(enabled));
   });
 
   dom.reset.addEventListener("click", () => {
-    cancelRecordingInPlace();
     void confirmDialog({
       title: STRINGS.resetTitle,
       message: STRINGS.resetMessage,
@@ -591,6 +552,7 @@ let booted = false;
 export async function bootSettings(): Promise<void> {
   if (booted) return;
   booted = true;
+  dom.app.classList.add("app--settings");
   // Every write, from this window or another, ends the backend's undo
   // snapshot, so the offer goes with it.
   configureWrites({
@@ -646,15 +608,10 @@ export async function bootSettings(): Promise<void> {
     console.error("could not follow hotkey status changes", err);
   }
   try {
-    await listenForCapturedHotkeys();
-  } catch (err) {
-    console.error("could not follow recorded shortcuts", err);
-  }
-  try {
     setConfig(await getConfig());
     await refreshHotkeyStatus();
   } catch (err) {
-    setRecordingStatus(STRINGS.loadFailed(err));
+    setSettingsError(dom.bindingError, STRINGS.loadFailed(err));
     return;
   }
   renderBindings();
