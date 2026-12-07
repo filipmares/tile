@@ -133,8 +133,13 @@ export function renderShortcutsStatus(denied?: boolean): void {
     text = "Permission needed";
   }
 
-  dom.shortcutsStatusLed.className = `led led--${tone}`;
-  dom.shortcutsStatusText.textContent = text;
+  const ledClass = `led led--${tone}`;
+  if (dom.shortcutsStatusLed.className !== ledClass) {
+    dom.shortcutsStatusLed.className = ledClass;
+  }
+  if (dom.shortcutsStatusText.textContent !== text) {
+    dom.shortcutsStatusText.textContent = text;
+  }
   dom.shortcutsStatus.hidden = false;
 }
 
