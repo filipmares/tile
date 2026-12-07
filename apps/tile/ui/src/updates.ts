@@ -62,22 +62,27 @@ function renderUpdateStatus(status: UpdateStatus): void {
 
     switch (status.status) {
       case "unavailable":
+        dom.updateStatusLed.className = "led led--muted";
         setUpdateAnnouncement(STRINGS.unavailable);
         dom.checkUpdate.disabled = true;
         break;
       case "idle":
+        dom.updateStatusLed.className = "led led--muted";
         setUpdateAnnouncement(STRINGS.idle);
         break;
       case "checking":
+        dom.updateStatusLed.className = "led led--accent led--pulse";
         setUpdateAnnouncement(STRINGS.checking);
         dom.checkUpdate.disabled = true;
         break;
       case "current":
+        dom.updateStatusLed.className = "led led--emerald";
         setUpdateAnnouncement(STRINGS.current);
         updateNotes = null;
         renderUpdateNotes(updateNotes);
         break;
       case "available":
+        dom.updateStatusLed.className = "led led--amber";
         updateNotes = status.notes;
         renderUpdateNotes(updateNotes);
         setUpdateAnnouncement(STRINGS.available(status.version));
@@ -85,6 +90,7 @@ function renderUpdateStatus(status: UpdateStatus): void {
         dom.installUpdate.hidden = false;
         break;
       case "downloading": {
+        dom.updateStatusLed.className = "led led--accent led--pulse";
         const total = status.totalBytes;
         const downloadedMb = (status.downloadedBytes / 1_048_576).toFixed(1);
         setUpdateAnnouncement(STRINGS.downloading(status.version));
@@ -104,12 +110,14 @@ function renderUpdateStatus(status: UpdateStatus): void {
         break;
       }
       case "ready-to-relaunch":
+        dom.updateStatusLed.className = "led led--emerald";
         setUpdateAnnouncement(STRINGS.readyToRelaunch(status.version));
         dom.installUpdate.textContent = STRINGS.relaunch;
         dom.installUpdate.hidden = false;
         dom.checkUpdate.disabled = true;
         break;
       case "error":
+        dom.updateStatusLed.className = "led led--coral";
         setUpdateAnnouncement(updateErrorMessage(status.kind));
         dom.checkUpdate.textContent = STRINGS.retry;
         break;

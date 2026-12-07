@@ -17,6 +17,10 @@ export function isMac(): boolean {
   return /mac/i.test(navigator.userAgent) || /mac/i.test(navigator.platform);
 }
 
+export function loginItemLabel(): string {
+  return isMac() ? "Launch Tile at login" : "Start with Windows";
+}
+
 /** Extracts the modifier bitmask from a keyboard event. */
 export function modifiersFromEvent(e: KeyboardEvent): number {
   let m = 0;

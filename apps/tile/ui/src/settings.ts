@@ -3,6 +3,7 @@
 // settings were unreadable. Every change goes through the write queue in
 // `writes.ts`.
 
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import {
   dismissConfigRecovery,
@@ -27,10 +28,12 @@ import {
 import { confirmDialog } from "./confirm";
 import { dom } from "./dom";
 import { resetErrorMessage, settingsErrorMessage } from "./errors";
+import { isMac, loginItemLabel } from "./hotkey";
 import {
   listenForHotkeyStatus,
   refreshHotkeyStatus,
   renderBindings,
+  renderShortcutsStatus,
 } from "./shortcuts";
 import { config, setConfig } from "./state";
 import {
@@ -54,8 +57,8 @@ export { saveSetting };
 /** User-facing copy for the settings screen. */
 const STRINGS = {
   resetTitle: "Restore defaults?",
-  resetMessage:
-    "Every shortcut, the window gaps, animation, repeat-press behaviour, and launch at login go back to their defaults. You can undo this for a few seconds afterwards.",
+  resetMessage: (mac: boolean) =>
+    `Every shortcut, the window gaps, animation, repeat-press behaviour, and ${mac ? "launch at login" : "start with Windows"} go back to their defaults. You can undo this for a few seconds afterwards.`,
   resetConfirm: "Restore defaults",
   defaultsRestored: "Defaults restored.",
   undoOffered: "Defaults restored. Undo is available for a few seconds.",
@@ -374,6 +377,8 @@ function clampAnimationDuration(raw: string): number {
 function mirrorAnimationDuration(raw: string): void {
   const ms = clampAnimationDuration(raw);
   dom.animationDuration.value = String(ms);
+  const pct = ((ms - 40) / (1000 - 40)) * 100;
+  dom.animationDuration.style.setProperty("--slider-pct", `${pct}%`);
   dom.animationDurationValue.textContent = `${ms} ms`;
 }
 
@@ -462,6 +467,7 @@ async function refreshPermission(): Promise<void> {
     if (ticket !== permissionTicket) return;
   }
   dom.permissionPanel.hidden = !denied;
+  renderShortcutsStatus(denied);
 
   if (denied && permissionTimer === null) {
     permissionTimer = window.setInterval(() => void refreshPermission(), 2000);
@@ -511,7 +517,7 @@ function wireEvents(): void {
   dom.reset.addEventListener("click", () => {
     void confirmDialog({
       title: STRINGS.resetTitle,
-      message: STRINGS.resetMessage,
+      message: STRINGS.resetMessage(isMac()),
       confirmLabel: STRINGS.resetConfirm,
       danger: true,
       returnFocus: () => dom.reset,
@@ -546,6 +552,41 @@ function wireEvents(): void {
   });
 }
 
+function applyPlatformCopy(): void {
+  const mac = isMac();
+  const unit = mac ? "pt" : "px";
+  const unitWord = mac ? "points" : "pixels";
+  const loginLabel = loginItemLabel();
+
+  dom.gapUnit.textContent = unit;
+  dom.gapWindow.setAttribute(
+    "aria-label",
+    `Gap between windows in ${unitWord}`,
+  );
+  dom.gapEdgesFieldset.setAttribute(
+    "aria-label",
+    `Screen-edge gaps in ${unitWord}`,
+  );
+  dom.gapEdgeTop.setAttribute(
+    "aria-label",
+    `Top screen-edge gap in ${unitWord}`,
+  );
+  dom.gapEdgeBottom.setAttribute(
+    "aria-label",
+    `Bottom screen-edge gap in ${unitWord}`,
+  );
+  dom.gapEdgeLeft.setAttribute(
+    "aria-label",
+    `Left screen-edge gap in ${unitWord}`,
+  );
+  dom.gapEdgeRight.setAttribute(
+    "aria-label",
+    `Right screen-edge gap in ${unitWord}`,
+  );
+  dom.launchLabel.textContent = loginLabel;
+  dom.developmentLoginLabel.textContent = loginLabel;
+}
+
 let booted = false;
 
 /** Boots the settings screen, the window's default. Runs once. */
@@ -553,6 +594,13 @@ export async function bootSettings(): Promise<void> {
   if (booted) return;
   booted = true;
   dom.app.classList.add("app--settings");
+  applyPlatformCopy();
+  void getVersion()
+    .then((version) => {
+      dom.settingsVersion.textContent = `v${version}`;
+      dom.settingsVersion.hidden = false;
+    })
+    .catch((err) => console.error("could not read app version", err));
   // Every write, from this window or another, ends the backend's undo
   // snapshot, so the offer goes with it.
   configureWrites({
@@ -614,7 +662,7 @@ export async function bootSettings(): Promise<void> {
     setSettingsError(dom.bindingError, STRINGS.loadFailed(err));
     return;
   }
+  await refreshPermission();
   renderBindings();
   renderBehaviour();
-  await refreshPermission();
 }

@@ -67,6 +67,8 @@ const STRINGS = {
     "No window open yet — presses will preview. Open one for the real thing.",
   homeMac: "menu bar",
   homeOther: "system tray",
+  launchMac: "Launch Tile when I log in",
+  launchOther: "Start with Windows",
 };
 
 /* ---------------------------------------------------------------------- *\
@@ -925,7 +927,11 @@ export async function bootWelcome(): Promise<void> {
   dom.welcome.hidden = false;
   // Windows puts the icon in the system tray, macOS in the menu bar. This is
   // onboarding copy, so naming the wrong one sends the user hunting.
-  dom.welcomeHome.textContent = isMac() ? STRINGS.homeMac : STRINGS.homeOther;
+  const mac = isMac();
+  dom.welcomeHome.textContent = mac ? STRINGS.homeMac : STRINGS.homeOther;
+  dom.welcomeLaunchLabel.textContent = mac
+    ? STRINGS.launchMac
+    : STRINGS.launchOther;
   dom.welcomeDismiss.addEventListener("click", closeWelcome);
   dom.welcomeSkip.addEventListener("click", skipDeck);
 

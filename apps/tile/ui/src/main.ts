@@ -2,9 +2,12 @@
 // screen, and only that screen's module boots.
 
 import { bootAbout } from "./about";
+import { isMac } from "./hotkey";
 import { bootWelcome } from "./onboarding";
 import { bootSettings } from "./settings";
 import { bootUpdates } from "./updates";
+
+document.documentElement.dataset.os = isMac() ? "mac" : "win";
 
 const isAboutScreen = new URLSearchParams(window.location.search).has("about");
 const isWelcomeScreen = new URLSearchParams(window.location.search).has(
