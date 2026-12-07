@@ -23,9 +23,25 @@ const TRAY_ID: &str = "tile-tray";
 
 /// Monochrome menu bar glyph. macOS tints template images to match the menu
 /// bar appearance, so the icon stays black on light and white on dark instead
-/// of showing the blue app icon.
+/// of showing the full-color app icon.
 #[cfg(target_os = "macos")]
 const MENU_BAR_TEMPLATE: &[u8] = include_bytes!("../icons/menubar-template.png");
+
+/// Full-color tray icon for non-macOS platforms (128x128 covers all Windows
+/// tray DPI scales cleanly without carrying the 512px asset in memory).
+#[cfg(not(target_os = "macos"))]
+const TRAY_ICON: &[u8] = include_bytes!("../icons/128x128.png");
+
+/// Deep plum-indigo badge outline harmonizing with the Morning Peach Prism
+/// mark's shadow tone while keeping crisp separation on light and dark taskbars.
+#[cfg(not(target_os = "macos"))]
+const BADGE_RING_COLOR: [u8; 4] = [46, 20, 82, 255];
+#[cfg(not(target_os = "macos"))]
+const BLOCKED_BADGE_COLOR: [u8; 4] = [220, 38, 38, 255];
+#[cfg(not(target_os = "macos"))]
+const DEV_BADGE_COLOR: [u8; 4] = [245, 158, 11, 255];
+#[cfg(not(target_os = "macos"))]
+const UPDATE_BADGE_COLOR: [u8; 4] = [16, 185, 129, 255];
 
 /// Menu item id for the "Settings…" entry.
 const ID_SETTINGS: &str = "settings";
@@ -348,38 +364,108 @@ fn needs_badge(kind: BuildKind, status: &UpdateStatus) -> bool {
         || ready_version(status).is_some()
 }
 
+/// Returns `(center_x, center_y, badge_radius, outer_radius)` for the colored
+/// Windows/Linux tray badge, sized proportionally to the icon so the ring stays
+/// legible after downscaling to 16–32 px tray metrics.
+#[cfg(not(target_os = "macos"))]
+fn colored_badge_geometry(width: u32, height: u32) -> (f64, f64, f64, f64) {
+    let side = f64::from(width.min(height));
+    let badge_radius = side * 0.175;
+    let ring_width = (side * 0.055).max(1.5);
+    let outer_radius = badge_radius + ring_width;
+    let margin = side * 0.02;
+    let center_x = f64::from(width) - outer_radius - margin;
+    let center_y = f64::from(height) - outer_radius - margin;
+    (center_x, center_y, badge_radius, outer_radius)
+}
+
+/// Porter-Duff source-over composite of an opaque RGB color with coverage
+/// `src_alpha` onto an RGBA pixel.
+#[cfg(not(target_os = "macos"))]
+fn blend_over(dst: [u8; 4], src: [u8; 4], src_alpha: f64) -> [u8; 4] {
+    let sa = src_alpha.clamp(0.0, 1.0);
+    if sa <= 0.0 {
+        return dst;
+    }
+    if sa >= 1.0 {
+        return [src[0], src[1], src[2], 255];
+    }
+    let da = f64::from(dst[3]) / 255.0;
+    let out_a = sa + da * (1.0 - sa);
+    if out_a <= 0.0 {
+        return [0, 0, 0, 0];
+    }
+    let mix = |s: u8, d: u8| -> u8 {
+        let num = f64::from(s) * sa + f64::from(d) * da * (1.0 - sa);
+        (num / out_a).round().clamp(0.0, 255.0) as u8
+    };
+    [
+        mix(src[0], dst[0]),
+        mix(src[1], dst[1]),
+        mix(src[2], dst[2]),
+        (out_a * 255.0).round().clamp(0.0, 255.0) as u8,
+    ]
+}
+
 /// Adds a status badge to the normal icon without requiring another asset.
 #[cfg(not(target_os = "macos"))]
 fn badged_icon(color: [u8; 4]) -> tauri::Result<tauri::image::Image<'static>> {
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+    let icon = tauri::image::Image::from_bytes(TRAY_ICON)?;
     let width = icon.width();
     let height = icon.height();
     let mut pixels = icon.rgba().to_vec();
 
-    let badge_radius = width.min(height) / 6;
-    let center_x = width.saturating_sub(badge_radius + 4);
-    let center_y = height.saturating_sub(badge_radius + 4);
-    let outer_radius = badge_radius + 2;
+    let (center_x, center_y, badge_radius, outer_radius) = colored_badge_geometry(width, height);
+    let coverage = |distance: f64, radius: f64| (radius + 0.5 - distance).clamp(0.0, 1.0);
 
-    for y in center_y.saturating_sub(outer_radius)..=(center_y + outer_radius).min(height - 1) {
-        for x in center_x.saturating_sub(outer_radius)..=(center_x + outer_radius).min(width - 1) {
-            let dx = x as i64 - center_x as i64;
-            let dy = y as i64 - center_y as i64;
-            let distance = ((dx * dx + dy * dy) as f64).sqrt() as u32;
-            if distance > outer_radius {
+    let min_x = (center_x - outer_radius - 1.0).floor().max(0.0) as u32;
+    let max_x = (center_x + outer_radius + 1.0)
+        .ceil()
+        .min(f64::from(width.saturating_sub(1))) as u32;
+    let min_y = (center_y - outer_radius - 1.0).floor().max(0.0) as u32;
+    let max_y = (center_y + outer_radius + 1.0)
+        .ceil()
+        .min(f64::from(height.saturating_sub(1))) as u32;
+
+    for y in min_y..=max_y {
+        for x in min_x..=max_x {
+            let distance = (f64::from(x) - center_x).hypot(f64::from(y) - center_y);
+            if distance > outer_radius + 1.0 {
+                continue;
+            }
+            let outer_cov = coverage(distance, outer_radius);
+            if outer_cov <= 0.0 {
                 continue;
             }
             let offset = ((y * width + x) * 4) as usize;
-            let pixel = if distance > badge_radius {
-                [20, 35, 55, 255]
-            } else {
-                color
-            };
-            pixels[offset..offset + 4].copy_from_slice(&pixel);
+            let base = [
+                pixels[offset],
+                pixels[offset + 1],
+                pixels[offset + 2],
+                pixels[offset + 3],
+            ];
+            let with_ring = blend_over(base, BADGE_RING_COLOR, outer_cov);
+            let inner_cov = coverage(distance, badge_radius);
+            let final_pixel = blend_over(with_ring, color, inner_cov);
+            pixels[offset..offset + 4].copy_from_slice(&final_pixel);
         }
     }
 
     Ok(tauri::image::Image::new_owned(pixels, width, height))
+}
+
+/// Returns `(center_x, center_y, badge_radius, outer_radius)` for the macOS
+/// menu bar template badge cutout. The 2.5 px cutout gap and 1.5 px inset keep
+/// the lower-right outlined ghost pane cleanly clipped without 1 px stroke
+/// fragments.
+#[cfg(target_os = "macos")]
+fn template_badge_geometry(width: u32, height: u32) -> (f64, f64, f64, f64) {
+    let badge_radius = f64::from(width.min(height)) / 8.0;
+    let gap = 2.5;
+    let center_x = f64::from(width) - badge_radius - 1.5;
+    let center_y = f64::from(height) - badge_radius - 1.5;
+    let outer_radius = badge_radius + gap;
+    (center_x, center_y, badge_radius, outer_radius)
 }
 
 /// Adds a status badge to the template glyph. Template images are tinted by
@@ -392,11 +478,7 @@ fn template_badged_icon() -> tauri::Result<tauri::image::Image<'static>> {
     let height = icon.height();
     let mut pixels = icon.rgba().to_vec();
 
-    let badge_radius = f64::from(width.min(height)) / 8.0;
-    let gap = 1.5;
-    let center_x = f64::from(width) - badge_radius - 1.0;
-    let center_y = f64::from(height) - badge_radius - 1.0;
-    let outer_radius = badge_radius + gap;
+    let (center_x, center_y, badge_radius, outer_radius) = template_badge_geometry(width, height);
 
     // Antialiased coverage: fully covered a half pixel inside the radius,
     // fully clear a half pixel outside it.
@@ -447,19 +529,19 @@ fn tray_icon<R: Runtime>(
     blocked: bool,
 ) -> Option<tauri::image::Image<'static>> {
     let badge = if blocked {
-        Some([220, 38, 38, 255])
+        Some(BLOCKED_BADGE_COLOR)
     } else if !needs_badge(kind, status) {
         None
     } else if kind.is_development() {
-        Some([245, 145, 35, 255])
+        Some(DEV_BADGE_COLOR)
     } else {
-        Some([37, 99, 235, 255])
+        Some(UPDATE_BADGE_COLOR)
     };
     match badge {
         Some(color) => badged_icon(color)
             .map_err(|err| log::warn!("could not create badged tray icon: {err}"))
             .ok(),
-        None => tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))
+        None => tauri::image::Image::from_bytes(TRAY_ICON)
             .map_err(|err| log::warn!("could not load tray icon: {err}"))
             .ok(),
     }
@@ -791,14 +873,12 @@ mod tests {
         assert_eq!((badged.width(), badged.height()), (width, height));
         let badged = badged.rgba();
 
-        // Same geometry the badge is drawn with, so the test pins the region
-        // rather than restating the drawing code's arithmetic.
-        let badge_radius = f64::from(width.min(height)) / 8.0;
-        let center_x = f64::from(width) - badge_radius - 1.0;
-        let center_y = f64::from(height) - badge_radius - 1.0;
-        let touched_radius = badge_radius + 1.5 + 1.0;
+        let (center_x, center_y, badge_radius, outer_radius) =
+            template_badge_geometry(width, height);
+        let touched_radius = outer_radius + 1.0;
 
         let mut badge_centre_alpha = None;
+        let mut ring_pixels_checked = 0usize;
         for y in 0..height {
             for x in 0..width {
                 let offset = ((y * width + x) * 4) as usize;
@@ -816,17 +896,69 @@ mod tests {
                         plain[offset + 3],
                         "badge changed pixel ({x}, {y}) outside its own region"
                     );
+                } else if distance > badge_radius + 0.5 && distance < outer_radius - 0.5 {
+                    assert_eq!(
+                        pixel[3], 0,
+                        "cutout ring pixel ({x}, {y}) must be fully transparent"
+                    );
+                    ring_pixels_checked += 1;
                 } else if distance < 1.0 {
                     badge_centre_alpha = Some(pixel[3]);
                 }
             }
         }
 
+        assert!(
+            ring_pixels_checked > 0,
+            "cutout ring must clear pixels between badge and glyph"
+        );
         assert_eq!(
             badge_centre_alpha,
             Some(255),
             "the badge dot itself must be solid"
         );
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn colored_badge_draws_ring_and_dot_without_touching_rest_of_icon() {
+        let plain_icon = tauri::image::Image::from_bytes(TRAY_ICON).expect("tray icon loads");
+        let (width, height) = (plain_icon.width(), plain_icon.height());
+        let plain = plain_icon.rgba().to_vec();
+
+        let badged = badged_icon(UPDATE_BADGE_COLOR).expect("badged tray icon renders");
+        assert_eq!((badged.width(), badged.height()), (width, height));
+        let badged = badged.rgba();
+
+        let (center_x, center_y, badge_radius, outer_radius) =
+            colored_badge_geometry(width, height);
+        let touched_radius = outer_radius + 1.0;
+
+        let mut dot_pixels = 0usize;
+        let mut ring_pixels = 0usize;
+        for y in 0..height {
+            for x in 0..width {
+                let offset = ((y * width + x) * 4) as usize;
+                let pixel = &badged[offset..offset + 4];
+                let distance = (f64::from(x) - center_x).hypot(f64::from(y) - center_y);
+                if distance > touched_radius {
+                    assert_eq!(
+                        pixel,
+                        &plain[offset..offset + 4],
+                        "badge changed pixel ({x}, {y}) outside its own region"
+                    );
+                } else if distance < badge_radius - 1.0 {
+                    assert_eq!(pixel, &UPDATE_BADGE_COLOR, "badge interior pixel mismatch");
+                    dot_pixels += 1;
+                } else if distance > badge_radius + 1.0 && distance < outer_radius - 1.0 {
+                    assert_eq!(pixel, &BADGE_RING_COLOR, "badge ring pixel mismatch");
+                    ring_pixels += 1;
+                }
+            }
+        }
+
+        assert!(dot_pixels > 0, "badge must draw solid dot interior");
+        assert!(ring_pixels > 0, "badge must draw solid separating ring");
     }
 
     #[test]
