@@ -275,14 +275,14 @@ export interface ModifierToggle {
   ariaLabel: string;
 }
 
-/** Individual modifier toggles shown when the user chooses Custom… */
+/** Individual tactile modifier keycaps for each shortcut group. */
 export function modifierToggles(mac = isMac()): readonly ModifierToggle[] {
   if (mac) {
     return [
-      { bit: MOD.CONTROL, label: "⌃ Control", ariaLabel: "Control" },
-      { bit: MOD.ALT, label: "⌥ Option", ariaLabel: "Option" },
-      { bit: MOD.SHIFT, label: "⇧ Shift", ariaLabel: "Shift" },
-      { bit: MOD.META, label: "⌘ Command", ariaLabel: "Command" },
+      { bit: MOD.CONTROL, label: "⌃", ariaLabel: "Control" },
+      { bit: MOD.ALT, label: "⌥", ariaLabel: "Option" },
+      { bit: MOD.SHIFT, label: "⇧", ariaLabel: "Shift" },
+      { bit: MOD.META, label: "⌘", ariaLabel: "Command" },
     ];
   }
   return [

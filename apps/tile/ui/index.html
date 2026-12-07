@@ -287,172 +287,8 @@
         <p class="panel__hint" id="permission-status" role="status"></p>
       </section>
 
-      <section class="section" aria-labelledby="behaviour-heading">
-        <div class="section__header">
-          <div>
-            <h2 id="behaviour-heading">Behaviour</h2>
-            <p class="section__description">
-              Fine-tune spacing and what happens when you repeat a shortcut.
-            </p>
-          </div>
-        </div>
-
-        <details class="settings-group">
-          <summary class="settings-group__summary">Repeating shortcuts</summary>
-          <div class="settings-group__content">
-          <div class="field">
-            <label class="field__label" for="subsequent-mode">
-              Repeating a shortcut
-            </label>
-            <div class="field__control">
-              <select id="subsequent-mode">
-                <option value="cycle-sizes">Cycles through sizes</option>
-                <option value="do-nothing">Does nothing</option>
-              </select>
-            </div>
-          </div>
-
-          <fieldset class="field field--group" id="cycle-sizes">
-            <legend class="field__label">Sizes to cycle through</legend>
-            <div class="field__grid" id="cycle-sizes-grid"></div>
-          </fieldset>
-          <p class="field__error" id="cycling-error" role="alert" hidden></p>
-          </div>
-        </details>
-
-        <details class="settings-group">
-          <summary class="settings-group__summary">Window spacing</summary>
-          <div class="settings-group__content">
-          <div class="field">
-            <label class="field__label" for="gap-window">Gap between windows</label>
-            <div class="field__control">
-              <input type="range" id="gap-window" min="0" max="200" step="1" />
-              <input
-                type="number"
-                id="gap-window-number"
-                min="0"
-                max="200"
-                step="1"
-                aria-label="Gap between windows in pixels"
-              />
-              <span class="field__unit">px</span>
-            </div>
-          </div>
-
-          <fieldset class="field field--group">
-            <legend class="field__label">Screen-edge gaps</legend>
-            <div class="field__grid">
-              <label class="field__sub" for="gap-edge-top">Top</label>
-              <input
-                type="number"
-                id="gap-edge-top"
-                class="field__num"
-                min="0"
-                max="200"
-                step="1"
-                aria-label="Top screen-edge gap in pixels"
-              />
-              <label class="field__sub" for="gap-edge-bottom">Bottom</label>
-              <input
-                type="number"
-                id="gap-edge-bottom"
-                class="field__num"
-                min="0"
-                max="200"
-                step="1"
-                aria-label="Bottom screen-edge gap in pixels"
-              />
-              <label class="field__sub" for="gap-edge-left">Left</label>
-              <input
-                type="number"
-                id="gap-edge-left"
-                class="field__num"
-                min="0"
-                max="200"
-                step="1"
-                aria-label="Left screen-edge gap in pixels"
-              />
-              <label class="field__sub" for="gap-edge-right">Right</label>
-              <input
-                type="number"
-                id="gap-edge-right"
-                class="field__num"
-                min="0"
-                max="200"
-                step="1"
-                aria-label="Right screen-edge gap in pixels"
-              />
-            </div>
-          </fieldset>
-
-          <label class="field field--inline">
-            <input type="checkbox" id="gap-skip-top" name="gap-skip-top" />
-            <span class="field__label">Remove gap on the top screen edge</span>
-          </label>
-
-          <label class="field field--inline">
-            <input type="checkbox" id="gap-main-only" name="gap-main-only" />
-            <span class="field__label">Apply screen-edge gaps on the main display only</span>
-          </label>
-          <p class="field__error" id="gaps-error" role="alert" hidden></p>
-          </div>
-        </details>
-
-        <div class="settings-group settings-group--last">
-          <h3 class="settings-group__title">Motion</h3>
-          <label class="field field--inline">
-            <input type="checkbox" id="animate-moves" name="animate-moves" />
-            <span class="field__label">Animate window movement</span>
-          </label>
-          <div class="field">
-            <label class="field__label" for="animation-duration">
-              How long a snap takes
-            </label>
-            <div class="field__control">
-              <input
-                type="range"
-                id="animation-duration"
-                min="40"
-                max="1000"
-                step="10"
-              />
-              <input
-                type="number"
-                id="animation-duration-number"
-                min="40"
-                max="1000"
-                step="10"
-                aria-label="Animation duration in milliseconds"
-              />
-              <span class="field__unit">ms</span>
-            </div>
-          </div>
-          <p class="field__error" id="motion-error" role="alert" hidden></p>
-        </div>
-
-        <div class="settings-group settings-group--last">
-          <h3 class="settings-group__title">Startup</h3>
-          <label class="field field--inline">
-            <input type="checkbox" id="launch-on-login" name="launch-on-login" />
-            <span class="field__label">Launch Tile at login</span>
-          </label>
-          <p class="field__error" id="launch-error" role="alert" hidden></p>
-          <p class="panel__hint" id="launch-development-note" hidden>
-            Saved, but not applied: a development build never changes the
-            system login item.
-          </p>
-        </div>
-      </section>
-
-      <section class="section" aria-labelledby="bindings-heading">
-        <div class="section__header">
-          <div>
-            <h2 id="bindings-heading">Shortcuts</h2>
-            <p class="section__description">
-              Choose the modifier for each group and the key for each position.
-            </p>
-          </div>
-        </div>
+      <section class="sheet-group" aria-labelledby="shortcuts-heading">
+        <h2 id="shortcuts-heading" class="sheet-group__label">Shortcuts</h2>
         <p
           class="section__hint section__hint--warning"
           id="hotkey-hook-warning"
@@ -465,10 +301,156 @@
           role="alert"
           hidden
         ></p>
-        <p class="section__hint" id="recording-status" aria-live="assertive"></p>
+        <div class="chord-list" id="shortcut-groups"></div>
         <p class="field__error" id="binding-error" role="alert" hidden></p>
+      </section>
 
-        <div class="shortcut-groups" id="shortcut-groups"></div>
+      <section class="sheet-group" aria-labelledby="repeat-heading">
+        <h2 id="repeat-heading" class="sheet-group__label">Repeat press</h2>
+        <div class="sheet-row">
+          <label class="check-inline" for="cycle-enabled">
+            <input
+              type="checkbox"
+              id="cycle-enabled"
+              name="cycle-enabled"
+            />
+            <span>Cycle window widths</span>
+          </label>
+          <fieldset
+            class="size-pills"
+            id="cycle-sizes"
+            aria-label="Sizes to cycle through"
+          >
+            <div class="size-pills__grid" id="cycle-sizes-grid"></div>
+          </fieldset>
+        </div>
+        <p class="field__error" id="cycling-error" role="alert" hidden></p>
+      </section>
+
+      <section class="sheet-group" aria-labelledby="spacing-heading">
+        <h2 id="spacing-heading" class="sheet-group__label">Spacing</h2>
+        <div class="gap-bar">
+          <label class="num-field" for="gap-window">
+            <span>Between</span>
+            <input
+              type="number"
+              id="gap-window"
+              class="num-box"
+              min="0"
+              max="200"
+              step="1"
+              aria-label="Gap between windows in pixels"
+            />
+            <span>px</span>
+          </label>
+          <fieldset class="edges-field" aria-label="Screen-edge gaps in pixels">
+            <span class="edges-field__label" aria-hidden="true">Edges</span>
+            <div class="edges-pill">
+              <label class="edge-cell" for="gap-edge-top">
+                <span aria-hidden="true">T</span>
+                <input
+                  type="number"
+                  id="gap-edge-top"
+                  class="edge-cell__input"
+                  min="0"
+                  max="200"
+                  step="1"
+                  aria-label="Top screen-edge gap in pixels"
+                />
+              </label>
+              <label class="edge-cell" for="gap-edge-bottom">
+                <span aria-hidden="true">B</span>
+                <input
+                  type="number"
+                  id="gap-edge-bottom"
+                  class="edge-cell__input"
+                  min="0"
+                  max="200"
+                  step="1"
+                  aria-label="Bottom screen-edge gap in pixels"
+                />
+              </label>
+              <label class="edge-cell" for="gap-edge-left">
+                <span aria-hidden="true">L</span>
+                <input
+                  type="number"
+                  id="gap-edge-left"
+                  class="edge-cell__input"
+                  min="0"
+                  max="200"
+                  step="1"
+                  aria-label="Left screen-edge gap in pixels"
+                />
+              </label>
+              <label class="edge-cell" for="gap-edge-right">
+                <span aria-hidden="true">R</span>
+                <input
+                  type="number"
+                  id="gap-edge-right"
+                  class="edge-cell__input"
+                  min="0"
+                  max="200"
+                  step="1"
+                  aria-label="Right screen-edge gap in pixels"
+                />
+              </label>
+            </div>
+          </fieldset>
+        </div>
+        <div class="sheet-subchecks">
+          <label class="check-inline check-inline--dim" for="gap-skip-top">
+            <input type="checkbox" id="gap-skip-top" name="gap-skip-top" />
+            <span>Skip top edge</span>
+          </label>
+          <label class="check-inline check-inline--dim" for="gap-main-only">
+            <input type="checkbox" id="gap-main-only" name="gap-main-only" />
+            <span>Main display only</span>
+          </label>
+        </div>
+        <p class="field__error" id="gaps-error" role="alert" hidden></p>
+      </section>
+
+      <section class="sheet-group sheet-group--last" aria-labelledby="system-heading">
+        <h2 id="system-heading" class="sheet-group__label">System</h2>
+        <div class="sheet-row">
+          <label class="check-inline" for="animate-moves">
+            <input type="checkbox" id="animate-moves" name="animate-moves" />
+            <span>Animate snaps</span>
+          </label>
+          <div class="slider-wrap" id="animation-duration-wrap">
+            <input
+              type="range"
+              id="animation-duration"
+              class="slider-input"
+              min="40"
+              max="1000"
+              step="10"
+              aria-label="Animation duration in milliseconds"
+            />
+            <output
+              id="animation-duration-value"
+              class="val-readout"
+              for="animation-duration"
+            >220 ms</output>
+          </div>
+        </div>
+        <p class="field__error" id="motion-error" role="alert" hidden></p>
+
+        <div class="sheet-row sheet-row--spaced">
+          <label class="check-inline" for="launch-on-login">
+            <input
+              type="checkbox"
+              id="launch-on-login"
+              name="launch-on-login"
+            />
+            <span>Launch Tile at login</span>
+          </label>
+        </div>
+        <p class="field__error" id="launch-error" role="alert" hidden></p>
+        <p class="panel__hint" id="launch-development-note" hidden>
+          Saved, but not applied: a development build never changes the
+          system login item.
+        </p>
       </section>
 
       <p class="field__error" id="reset-error" role="alert" hidden></p>

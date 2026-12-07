@@ -159,8 +159,8 @@ pub fn open_settings<R: Runtime>(app: &AppHandle<R>, kind: BuildKind) -> tauri::
 
     let window = WebviewWindowBuilder::new(app, SETTINGS_LABEL, WebviewUrl::default())
         .title(kind.window_title())
-        .inner_size(560.0, 640.0)
-        .min_inner_size(460.0, 480.0)
+        .inner_size(520.0, 560.0)
+        .min_inner_size(440.0, 460.0)
         .resizable(true)
         .visible(false)
         .build()?;
