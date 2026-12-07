@@ -6,6 +6,7 @@
 // is never shown, because "Access is denied. (os error 5)" next to a checkbox
 // explains nothing.
 
+import { loginItemLabel } from "./hotkey";
 import type { UpdateErrorKind } from "./types";
 
 export type SettingsErrorKind =
@@ -36,7 +37,7 @@ export function settingsErrorMessage(err: unknown): string {
     case "loginItem":
       return "Tile could not change whether it opens at login. Your system may be blocking it. Try again, or check the login items in your system settings.";
     case "outOfSync":
-      return "Tile could not save this change, so it was undone, but whether Tile opens at login may no longer match this setting. Turn Launch Tile at login off and on again to fix it.";
+      return `Tile could not save this change, so it was undone, but whether Tile opens at login may no longer match this setting. Turn ${loginItemLabel()} off and on again to fix it.`;
     case "shortcutTaken":
       return "Another action started using this shortcut before it was saved, so nothing changed. Record it again to choose whether to replace it.";
     case "invalidShortcut":
@@ -49,7 +50,7 @@ export function settingsErrorMessage(err: unknown): string {
 /** As `settingsErrorMessage`, for Restore defaults, which can half-succeed. */
 export function resetErrorMessage(err: unknown): string {
   if (settingsErrorKind(err) === "loginItem") {
-    return "Defaults restored, except Launch Tile at login: Tile could not change it, so it stays as it was.";
+    return `Defaults restored, except ${loginItemLabel()}: Tile could not change it, so it stays as it was.`;
   }
   return settingsErrorMessage(err);
 }

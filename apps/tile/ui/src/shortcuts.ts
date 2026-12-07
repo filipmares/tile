@@ -19,6 +19,7 @@ import { renderWholeConfig, saveSetting } from "./settings";
 import { config } from "./state";
 import {
   ACTIONS,
+  bindingFor,
   Config,
   groupModifiers,
   Hotkey,
@@ -46,7 +47,7 @@ const CHORD_ROWS: ReadonlyArray<{
   },
 ];
 
-const ARROWS_GLYPH = "← ↑ ↓ →";
+const ARROW_GLYPHS = ["←", "↑", "↓", "→"] as const;
 
 /** User-facing copy for the shortcut editor. */
 const STRINGS = {
@@ -80,6 +81,8 @@ let hotkeyStatus: HotkeyStatus = {
   applyError: null,
 };
 
+let permissionDenied = false;
+
 export async function refreshHotkeyStatus(): Promise<void> {
   hotkeyStatus = await getHotkeyStatus();
 }
@@ -98,6 +101,43 @@ function renderHotkeyApplyError(): void {
     error === null ? "" : STRINGS.applyError(error);
 }
 
+/** Updates the quiet semantic status chip beside the Shortcuts heading. */
+export function renderShortcutsStatus(denied?: boolean): void {
+  if (denied !== undefined) permissionDenied = denied;
+  if (!config) {
+    dom.shortcutsStatus.hidden = true;
+    return;
+  }
+
+  const unavailableCount = hotkeyStatus.bindings.filter(
+    (b) => b.route === "unavailable",
+  ).length;
+  const activeCount = ACTIONS.filter(
+    (a) => bindingFor(config!, a.id) !== null,
+  ).length;
+
+  let tone: "emerald" | "amber" | "coral" = "emerald";
+  let text = `${activeCount} ${activeCount === 1 ? "chord" : "chords"} active`;
+
+  if (hotkeyStatus.applyError !== null) {
+    tone = "coral";
+    text = "Shortcut issue";
+  } else if (unavailableCount > 0) {
+    tone = "coral";
+    text = `${unavailableCount} unavailable`;
+  } else if (hotkeyStatus.hookUnavailable) {
+    tone = "amber";
+    text = "Retrying shortcuts";
+  } else if (permissionDenied) {
+    tone = "amber";
+    text = "Permission needed";
+  }
+
+  dom.shortcutsStatusLed.className = `led led--${tone}`;
+  dom.shortcutsStatusText.textContent = text;
+  dom.shortcutsStatus.hidden = false;
+}
+
 export async function listenForHotkeyStatus(): Promise<void> {
   await listen<HotkeyStatus>("hotkey-status-changed", ({ payload }) => {
     const routesChanged =
@@ -106,6 +146,8 @@ export async function listenForHotkeyStatus(): Promise<void> {
       payload.applyError !== hotkeyStatus.applyError;
     hotkeyStatus = payload;
     renderHotkeyHealth();
+    renderHotkeyApplyError();
+    renderShortcutsStatus();
     if (routesChanged && config) renderBindings();
   });
 }
@@ -114,6 +156,7 @@ export function renderBindings(): void {
   if (!config) return;
   renderHotkeyHealth();
   renderHotkeyApplyError();
+  renderShortcutsStatus();
 
   const active = document.activeElement;
   const focusedId =
@@ -154,6 +197,7 @@ function renderChordList(cfg: Config): void {
 
     for (const toggle of toggles) {
       const isOn = (mods & toggle.bit) !== 0;
+      const isLocked = isOn && activeBits <= 1;
       const button = document.createElement("button");
       button.type = "button";
       button.id = `mod-toggle-${rowMeta.id}-${toggle.bit}`;
@@ -163,11 +207,17 @@ function renderChordList(cfg: Config): void {
       if (isOn) button.classList.add("keycap-toggle--on");
       button.setAttribute("aria-pressed", String(isOn));
       button.setAttribute("aria-label", toggle.ariaLabel);
-      button.title = toggle.ariaLabel;
-      button.textContent = toggle.label;
+      button.title = isLocked
+        ? `${toggle.ariaLabel} (at least one modifier required)`
+        : toggle.ariaLabel;
+      button.append(document.createTextNode(toggle.label));
       // Keep at least one modifier selected for each group.
-      if (isOn && activeBits <= 1) {
+      if (isLocked) {
         button.disabled = true;
+        const lock = document.createElement("span");
+        lock.className = "keycap-toggle__lock";
+        lock.setAttribute("aria-hidden", "true");
+        button.append(lock);
       }
       button.addEventListener("click", () => {
         const nextMods = isOn ? mods & ~toggle.bit : mods | toggle.bit;
@@ -189,7 +239,12 @@ function renderChordList(cfg: Config): void {
     const arrows = document.createElement("span");
     arrows.className = "arrows-fixed";
     arrows.setAttribute("aria-label", "Arrow keys");
-    arrows.textContent = ARROWS_GLYPH;
+    for (const glyph of ARROW_GLYPHS) {
+      const span = document.createElement("span");
+      span.setAttribute("aria-hidden", "true");
+      span.textContent = glyph;
+      arrows.append(span);
+    }
 
     formula.append(strip, plus, arrows);
     row.append(name, formula);
