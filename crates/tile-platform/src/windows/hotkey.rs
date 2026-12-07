@@ -24,7 +24,7 @@
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -63,10 +63,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KillTimer, PeekMessageW,
     PostThreadMessageW, RegisterClassExW, SetTimer, SetWindowsHookExW, TranslateMessage,
     UnhookWindowsHookEx, UnregisterClassW, DEVICE_NOTIFY_WINDOW_HANDLE, HC_ACTION, HHOOK,
-    KBDLLHOOKSTRUCT, LLKHF_EXTENDED, MSG, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE,
-    PM_NOREMOVE, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP, WM_POWERBROADCAST,
-    WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_POPUP, WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT, WTS_SESSION_UNLOCK,
+    KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, MSG, PBT_APMRESUMEAUTOMATIC,
+    PBT_POWERSETTINGCHANGE, PM_NOREMOVE, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP,
+    WM_POWERBROADCAST, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSEXW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT,
+    WTS_SESSION_UNLOCK,
 };
 
 use crate::{
@@ -137,10 +138,149 @@ struct HookDispatch {
 
 thread_local! {
     static HOOK_DISPATCH: RefCell<Option<HookDispatch>> = const { RefCell::new(None) };
+    static HOOK_DIAGNOSTICS: Cell<HookDiagnostics> = const { Cell::new(HookDiagnostics {
+        events: 0,
+        swallowed: 0,
+        tile_tagged: 0,
+        alt_tab_down: 0,
+        alt_tab_swallowed: 0,
+        max_handling: Duration::ZERO,
+        max_downstream: Duration::ZERO,
+    }) };
     /// Configured base modifier currently active for single-hold composition.
     /// Only populated while a keyboard hook is live to advance `MODIFIER_RELEASES`.
     static LIVE_COMPOSE_MODIFIERS: Cell<Option<Modifiers>> = const { Cell::new(None) };
     static DISPLAY_STATE: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
+#[derive(Clone, Copy, Default)]
+struct HookDiagnostics {
+    events: u64,
+    swallowed: u64,
+    tile_tagged: u64,
+    alt_tab_down: u64,
+    alt_tab_swallowed: u64,
+    max_handling: Duration,
+    max_downstream: Duration,
+}
+
+impl HookDiagnostics {
+    fn record(
+        &mut self,
+        swallowed: bool,
+        message: u32,
+        kb: &KBDLLHOOKSTRUCT,
+        handling: Duration,
+        downstream: Duration,
+    ) {
+        let tile_tagged = kb.dwExtraInfo == INJECTED_TAG;
+        let alt_tab_down = !tile_tagged
+            && kb.vkCode == u32::from(VK_TAB.0)
+            && (kb.flags.0 & LLKHF_ALTDOWN.0) != 0
+            && matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+        self.events = self.events.saturating_add(1);
+        self.swallowed = self.swallowed.saturating_add(u64::from(swallowed));
+        self.tile_tagged = self.tile_tagged.saturating_add(u64::from(tile_tagged));
+        self.alt_tab_down = self.alt_tab_down.saturating_add(u64::from(alt_tab_down));
+        self.alt_tab_swallowed = self
+            .alt_tab_swallowed
+            .saturating_add(u64::from(alt_tab_down && swallowed));
+        self.max_handling = self.max_handling.max(handling);
+        self.max_downstream = self.max_downstream.max(downstream);
+    }
+}
+
+enum HookDiagnostic {
+    Summary {
+        context: &'static str,
+        sample: HookDiagnostics,
+        capture_active: bool,
+        hook_installed: bool,
+        tracked_swallowed: u32,
+        tracked_captured: u32,
+    },
+    CaptureChanged(bool),
+}
+
+impl HookDiagnostic {
+    fn log(self, age: Duration) {
+        match self {
+            Self::Summary {
+                context,
+                sample,
+                capture_active,
+                hook_installed,
+                tracked_swallowed,
+                tracked_captured,
+            } => log::debug!(
+                "Windows keyboard hook summary ({context}): events={}, swallowed={}, tile_tagged={}, \
+                 alt_tab_down={}, alt_tab_swallowed={}, \
+                 max_handling_us={}, max_downstream_us={}, capture_active={capture_active}, \
+                 hook_installed={hook_installed}, tracked_swallowed={tracked_swallowed}, \
+                 tracked_captured={tracked_captured}, sample_age_ms={}",
+                sample.events,
+                sample.swallowed,
+                sample.tile_tagged,
+                sample.alt_tab_down,
+                sample.alt_tab_swallowed,
+                sample.max_handling.as_micros(),
+                sample.max_downstream.as_micros(),
+                age.as_millis(),
+            ),
+            Self::CaptureChanged(active) => {
+                let state = if active {
+                    "started (Tile-foreground only)"
+                } else {
+                    "stopped"
+                };
+                log::info!(
+                    "Windows shortcut capture {state} (sample_age_ms={})",
+                    age.as_millis()
+                );
+            }
+        }
+    }
+}
+
+struct HookDiagnosticLogger {
+    sender: SyncSender<(HookDiagnostic, Instant, u64)>,
+    dropped: u64,
+}
+
+impl HookDiagnosticLogger {
+    fn spawn() -> std::io::Result<Self> {
+        let (sender, reports) = mpsc::sync_channel::<(HookDiagnostic, Instant, u64)>(8);
+        // Do not join the logging worker: its sink may be blocked.
+        thread::Builder::new()
+            .name("tile-hotkey-diagnostics".into())
+            .spawn(move || {
+                for (report, sampled_at, dropped) in reports {
+                    if dropped != 0 {
+                        log::warn!("Windows hook diagnostics dropped {dropped} report(s): logger was unavailable");
+                    }
+                    report.log(sampled_at.elapsed());
+                }
+            })?;
+        Ok(Self { sender, dropped: 0 })
+    }
+
+    fn submit(&mut self, report: HookDiagnostic) {
+        if self
+            .sender
+            .try_send((report, Instant::now(), self.dropped))
+            .is_ok()
+        {
+            self.dropped = 0;
+        } else {
+            self.dropped = self.dropped.saturating_add(1);
+        }
+    }
+
+    fn capture_changed(&mut self, was_active: bool, active: bool) {
+        if was_active != active {
+            self.submit(HookDiagnostic::CaptureChanged(active));
+        }
+    }
 }
 
 /// Counts modifier key releases seen by the hook. Two presses with the same
@@ -630,6 +770,7 @@ impl ApplyControl {
 
 struct OwnerState {
     events: Sender<ActionRequest>,
+    diagnostics: Option<HookDiagnosticLogger>,
     registered: Vec<RegisteredBinding>,
     hook: Option<HHOOK>,
     next_id: i32,
@@ -801,6 +942,13 @@ pub struct WindowsHotkeyBackend {
 
 impl WindowsHotkeyBackend {
     pub fn new(events: Sender<ActionRequest>) -> Result<Self> {
+        let diagnostics = match HookDiagnosticLogger::spawn() {
+            Ok(logger) => Some(logger),
+            Err(err) => {
+                log::warn!("Windows hook diagnostics unavailable: {err}");
+                None
+            }
+        };
         let (commands, command_rx) = mpsc::channel();
         let (ready_tx, ready_rx) = mpsc::channel();
         let startup_cancelled = std::sync::Arc::new(AtomicBool::new(false));
@@ -812,6 +960,7 @@ impl WindowsHotkeyBackend {
             .spawn(move || {
                 owner_thread_main(
                     events,
+                    diagnostics,
                     command_rx,
                     ready_tx,
                     thread_cancelled,
@@ -950,6 +1099,7 @@ impl Drop for WindowsHotkeyBackend {
 
 fn owner_thread_main(
     events: Sender<ActionRequest>,
+    diagnostics: Option<HookDiagnosticLogger>,
     commands: Receiver<Command>,
     ready: Sender<Result<u32>>,
     startup_cancelled: std::sync::Arc<AtomicBool>,
@@ -974,6 +1124,7 @@ fn owner_thread_main(
 
         let mut owner = OwnerState {
             events: events.clone(),
+            diagnostics,
             registered: Vec::new(),
             hook: None,
             next_id: 1,
@@ -1126,6 +1277,7 @@ impl OwnerState {
         deadline: Instant,
         control: &ApplyControl,
     ) -> Result<HotkeyApplyReport> {
+        self.log_hook_diagnostics("before apply");
         self.cleanup_disabled_registrations()?;
         let old_registered: Vec<_> = self
             .registered
@@ -1511,6 +1663,7 @@ impl OwnerState {
             self.last_lifecycle_recovery = Some(now);
         }
 
+        self.log_hook_diagnostics("before recovery");
         clear_transient_keys();
         // Re-validate first: a registration that fell back to the hook must be
         // covered by the arming below.
@@ -1741,6 +1894,10 @@ impl OwnerState {
     /// removes it again afterwards if nothing else still uses it.
     fn set_capture(&mut self, listener: Option<HotkeyCaptureListener>) -> Result<bool> {
         let start = listener.is_some();
+        let was_active = capture_active();
+        if was_active != start {
+            self.log_hook_diagnostics("before capture change");
+        }
         set_hook_capture(listener)?;
         if start {
             if self.hook.is_none() {
@@ -1753,7 +1910,6 @@ impl OwnerState {
                 }
                 log::debug!("Windows keyboard hook installed for the shortcut recorder");
             }
-            log::debug!("Windows shortcut capture started");
         } else {
             if !hook_in_use() {
                 if let Some(hook) = self.hook {
@@ -1773,9 +1929,35 @@ impl OwnerState {
                     }
                 }
             }
-            log::debug!("Windows shortcut capture stopped");
+        }
+        if let Some(logger) = &mut self.diagnostics {
+            logger.capture_changed(was_active, start);
         }
         Ok(start)
+    }
+
+    fn log_hook_diagnostics(&mut self, context: &'static str) {
+        let sample =
+            HOOK_DIAGNOSTICS.with(|diagnostics| diagnostics.replace(HookDiagnostics::default()));
+        if sample.events == 0 || !log::log_enabled!(log::Level::Debug) {
+            return;
+        }
+        if let Some(logger) = &mut self.diagnostics {
+            logger.submit(HookDiagnostic::Summary {
+                context,
+                sample,
+                capture_active: capture_active(),
+                hook_installed: self.hook.is_some(),
+                tracked_swallowed: SWALLOWED_KEYS
+                    .iter()
+                    .map(|word| word.load(Ordering::Relaxed).count_ones())
+                    .sum(),
+                tracked_captured: CAPTURED_KEYS
+                    .iter()
+                    .map(|word| word.load(Ordering::Relaxed).count_ones())
+                    .sum(),
+            });
+        }
     }
 
     /// Runs the watchdog timer only while there is a hook to watch, a hook that
@@ -1800,6 +1982,7 @@ impl OwnerState {
     }
 
     fn watchdog_tick(&mut self) {
+        self.log_hook_diagnostics("watchdog");
         if !self.pending.is_empty() {
             self.retry_pending_from_watchdog();
             self.publish_status();
@@ -1951,6 +2134,7 @@ impl OwnerState {
     }
 
     fn release_all(&mut self) {
+        self.log_hook_diagnostics("shutdown");
         set_hook_bindings(Vec::new()).ok();
         set_hook_capture(None).ok();
         self.compose_modifiers = None;
@@ -2208,14 +2392,33 @@ unsafe extern "system" fn low_level_keyboard_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if code == HC_ACTION as i32 {
-        let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-        note_hook_event(kb.time, now_tick());
-        if kb.dwExtraInfo != INJECTED_TAG && handle_hook_key(wparam.0 as u32, kb) {
-            return LRESULT(1);
-        }
+    if code != HC_ACTION as i32 {
+        return CallNextHookEx(Some(HHOOK(std::ptr::null_mut())), code, wparam, lparam);
     }
-    CallNextHookEx(Some(HHOOK(std::ptr::null_mut())), code, wparam, lparam)
+    let started = Instant::now();
+    let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+    note_hook_event(kb.time, now_tick());
+    let tile_tagged = kb.dwExtraInfo == INJECTED_TAG;
+    let swallowed = !tile_tagged && handle_hook_key(wparam.0 as u32, kb);
+    let handling = started.elapsed();
+    let downstream_started = Instant::now();
+    let result = if swallowed {
+        LRESULT(1)
+    } else {
+        CallNextHookEx(Some(HHOOK(std::ptr::null_mut())), code, wparam, lparam)
+    };
+    let downstream = if swallowed {
+        Duration::ZERO
+    } else {
+        downstream_started.elapsed()
+    };
+    // Keep file I/O outside the callback; the owner drains this at watchdog/recovery boundaries.
+    let _ = HOOK_DIAGNOSTICS.try_with(|diagnostics| {
+        let mut sample = diagnostics.get();
+        sample.record(swallowed, wparam.0 as u32, kb, handling, downstream);
+        diagnostics.set(sample);
+    });
+    result
 }
 
 /// Returns whether the event is swallowed. Never blocks: if the dispatch table
@@ -3088,6 +3291,170 @@ mod tests {
     }
 
     #[test]
+    fn alt_tab_passes_unless_explicitly_bound_including_after_tracking_reset() {
+        let keys = LocalKeys::new();
+        let bound = [HookBinding {
+            vk: VK_TAB.0,
+            mods: Modifiers::ALT,
+            ..table()[0]
+        }];
+        assert_eq!(
+            keys.down(&bound, VK_TAB.0, 1, Modifiers::ALT),
+            fired(WindowAction::LeftHalf, false)
+        );
+        clear_key_bits(&keys.swallowed);
+        clear_key_bits(&keys.held);
+        for mods in [Modifiers::ALT, Modifiers::ALT | Modifiers::SHIFT] {
+            assert_eq!(keys.down(&table(), VK_TAB.0, 2, mods), KeyVerdict::Pass);
+            assert!(!keys.up(VK_TAB.0));
+        }
+    }
+
+    #[test]
+    fn left_right_and_generic_modifiers_pass_both_edges() {
+        let keys = LocalKeys::new();
+        for vk in [
+            0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C,
+        ] {
+            assert_eq!(
+                keys.down(&table(), vk, 1, Modifiers::META),
+                KeyVerdict::Pass
+            );
+            assert!(!keys.up(vk));
+        }
+    }
+
+    #[test]
+    fn hook_diagnostics_separate_handling_from_downstream_time() {
+        let mut sample = HookDiagnostics::default();
+        let alt_tab = KBDLLHOOKSTRUCT {
+            vkCode: u32::from(VK_TAB.0),
+            flags: LLKHF_ALTDOWN,
+            ..Default::default()
+        };
+        sample.record(
+            true,
+            WM_SYSKEYDOWN,
+            &alt_tab,
+            Duration::from_micros(20),
+            Duration::ZERO,
+        );
+        sample.record(
+            false,
+            WM_SYSKEYDOWN,
+            &KBDLLHOOKSTRUCT {
+                dwExtraInfo: INJECTED_TAG,
+                ..alt_tab
+            },
+            Duration::from_micros(2),
+            Duration::from_millis(300),
+        );
+        sample.record(
+            false,
+            WM_KEYDOWN,
+            &alt_tab,
+            Duration::from_micros(3),
+            Duration::from_micros(10),
+        );
+        assert_eq!(sample.events, 3);
+        assert_eq!(sample.swallowed, 1);
+        assert_eq!(sample.tile_tagged, 1);
+        assert_eq!(sample.alt_tab_down, 2);
+        assert_eq!(sample.alt_tab_swallowed, 1);
+        assert_eq!(sample.max_handling, Duration::from_micros(20));
+        assert_eq!(sample.max_downstream, Duration::from_millis(300));
+    }
+
+    #[test]
+    fn hook_diagnostics_do_not_count_key_ups_or_other_chords_as_alt_tab() {
+        let mut sample = HookDiagnostics::default();
+        for (message, vk, flags) in [
+            (WM_SYSKEYUP, VK_TAB, LLKHF_ALTDOWN),
+            (WM_KEYDOWN, VK_TAB, LLKHF_EXTENDED),
+            (WM_SYSKEYDOWN, VK_LEFT, LLKHF_ALTDOWN),
+        ] {
+            sample.record(
+                false,
+                message,
+                &KBDLLHOOKSTRUCT {
+                    vkCode: u32::from(vk.0),
+                    flags,
+                    ..Default::default()
+                },
+                Duration::ZERO,
+                Duration::ZERO,
+            );
+        }
+        assert_eq!(sample.events, 3);
+        assert_eq!(sample.alt_tab_down, 0);
+        assert_eq!(sample.alt_tab_swallowed, 0);
+    }
+
+    #[test]
+    fn diagnostic_logger_does_not_wait_for_a_stalled_consumer_and_reports_drops() {
+        let (sender, reports) = mpsc::sync_channel(1);
+        let (done, completed) = mpsc::channel();
+        let producer = thread::spawn(move || {
+            let mut logger = HookDiagnosticLogger { sender, dropped: 0 };
+            logger.submit(HookDiagnostic::Summary {
+                context: "watchdog",
+                sample: HookDiagnostics {
+                    events: 1,
+                    ..Default::default()
+                },
+                capture_active: false,
+                hook_installed: true,
+                tracked_swallowed: 0,
+                tracked_captured: 0,
+            });
+            logger.capture_changed(false, true);
+            let _ = done.send(logger);
+        });
+        let result = completed.recv_timeout(Duration::from_secs(2));
+        if result.is_err() {
+            // Release a producer even if a regression changed try_send to a blocking send.
+            drop(reports);
+            producer.join().expect("diagnostic producer");
+            panic!("diagnostics blocked on a full queue");
+        }
+        let mut logger = result.unwrap();
+        producer.join().expect("diagnostic producer");
+        let (report, _, dropped) = reports.try_recv().expect("first diagnostic");
+        assert!(matches!(report, HookDiagnostic::Summary { .. }));
+        assert_eq!(dropped, 0);
+
+        logger.capture_changed(true, false);
+        let (report, _, dropped) = reports
+            .try_recv()
+            .expect("diagnostic after consumer resumes");
+        assert!(matches!(report, HookDiagnostic::CaptureChanged(false)));
+        assert_eq!(
+            dropped, 1,
+            "the next queued report accounts for the lost one"
+        );
+        assert_eq!(logger.dropped, 0);
+    }
+
+    #[test]
+    fn diagnostic_capture_transitions_ignore_idle_stops_and_listener_replacement() {
+        let (sender, reports) = mpsc::sync_channel(1);
+        let mut logger = HookDiagnosticLogger { sender, dropped: 0 };
+        logger.capture_changed(false, false);
+        assert!(matches!(reports.try_recv(), Err(mpsc::TryRecvError::Empty)));
+
+        logger.capture_changed(false, true);
+        let (report, _, _) = reports.try_recv().expect("capture started");
+        assert!(matches!(report, HookDiagnostic::CaptureChanged(true)));
+
+        logger.capture_changed(true, true);
+        assert!(matches!(reports.try_recv(), Err(mpsc::TryRecvError::Empty)));
+
+        logger.capture_changed(true, false);
+        let (report, _, _) = reports.try_recv().expect("capture stopped");
+        assert!(matches!(report, HookDiagnostic::CaptureChanged(false)));
+    }
+
+    #[test]
     fn start_menu_is_only_suppressed_for_win_chords() {
         let keys = LocalKeys::new();
         let t = vec![HookBinding {
@@ -3172,6 +3539,30 @@ mod tests {
             "nothing is captured while another app is in front"
         );
         assert!(!keys.up_extended(VK_RETURN.0, false));
+    }
+
+    #[test]
+    fn capture_claims_alt_tab_only_in_tile_and_releases_it_after_key_up() {
+        let keys = LocalKeys::new();
+        assert_eq!(
+            keys.capture(VK_TAB.0, false, false, Modifiers::ALT),
+            (None, None)
+        );
+        assert!(!keys.up(VK_TAB.0));
+        assert_eq!(
+            keys.capture(VK_TAB.0, false, true, Modifiers::ALT),
+            (
+                Some(SWALLOW_SILENTLY),
+                Some(Hotkey::new(Modifiers::ALT, KeyCode::Tab)),
+            )
+        );
+        assert!(keys.up(VK_TAB.0));
+        assert_eq!(
+            keys.down(&table(), VK_TAB.0, 2, Modifiers::ALT),
+            KeyVerdict::Pass,
+            "after capture ends, an unbound fresh Alt+Tab reaches Windows"
+        );
+        assert!(!keys.up(VK_TAB.0));
     }
 
     #[test]

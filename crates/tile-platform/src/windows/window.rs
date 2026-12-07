@@ -295,7 +295,19 @@ impl AnimationSession for WindowsAnimationSession {
 /// `hwnd` must be a valid window handle.
 unsafe fn restore_if_tiled_away(hwnd: HWND) {
     if IsZoomed(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+        let started = std::time::Instant::now();
+        log::debug!(
+            "Windows restore requested: target={:?}, foreground_before={:?}",
+            hwnd,
+            GetForegroundWindow()
+        );
         let _ = ShowWindow(hwnd, SW_RESTORE);
+        log::debug!(
+            "Windows restore returned: target={:?}, foreground_after={:?}, elapsed_ms={}",
+            hwnd,
+            GetForegroundWindow(),
+            started.elapsed().as_millis()
+        );
     }
 }
 

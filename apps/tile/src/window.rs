@@ -50,6 +50,8 @@ fn present_focusable_window<R: Runtime>(
     window: WebviewWindow<R>,
     label: &'static str,
 ) -> tauri::Result<()> {
+    #[cfg(target_os = "windows")]
+    log::debug!("Windows presentation requested for Tile window {label}");
     // Preserve the public contract of the open helpers: failures to show or
     // focus are returned to their caller. On macOS, set_focus can still be an
     // ineffective success while Tile is inactive, so activation below repeats
@@ -57,6 +59,9 @@ fn present_focusable_window<R: Runtime>(
     window.show()?;
     window.unminimize().ok();
     window.set_focus()?;
+
+    #[cfg(target_os = "windows")]
+    log::debug!("Windows presentation APIs returned for Tile window {label}");
 
     #[cfg(not(target_os = "macos"))]
     {

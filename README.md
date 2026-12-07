@@ -311,6 +311,37 @@ with a backtrace. A launch that follows a process which was killed or crashed
 is flagged with `did not exit cleanly`. Set `RUST_LOG` (for example
 `tile_app=debug,tile_platform=debug`) for more detail.
 
+**Windows window switching stops working?** Note the incident time and timezone,
+the active app, whether both Alt+Tab and clicking another window fail, and
+whether quitting Tile restores switching. Preserve `tile.log` and any rotated
+logs promptly, from both installed and development directories if applicable.
+Review logs for private data before attaching them to a bug report. Current
+process counts and hook-recovery records alone do not establish the cause.
+
+For a future occurrence, enable debug logging **before launching** the build
+being investigated; setting `RUST_LOG` does not change an already-running Tile.
+Debug logs include periodic Windows hook summaries (event/swallow counts,
+including how many Alt+Tab key-downs Tile saw and swallowed,
+maximum Tile handling and downstream hook-chain durations in microseconds),
+capture state, and Tile-initiated presentation/restore requests. Summaries cover
+events since the previous snapshot, normally every 15 seconds while the hook
+is active, plus apply/recovery/capture/shutdown boundaries. Snapshots and real
+capture start/stop transitions are queued without waiting for the
+`tile-hotkey-diagnostics` worker to write them; transitions use the default info
+level. Closing Settings without recording does not log a capture transition.
+The queue holds eight pending reports. Reports are best-effort: a stalled logger
+can cause drops, counted in a warning with the next successfully queued report,
+and shutdown does not wait for writes. `sample_age_ms` records report age when
+the worker starts emitting it; log sinks can add further delay.
+`alt_tab_swallowed` counts only Tile's decisions; a chord Tile passes can
+still be consumed by another hook. `tile_tagged` counts synthetic events bearing
+Tile's tag, which is shared by Tile processes, not proof of their source PID.
+These records contain no typed text, per-key histories, or window titles and
+are not a full mouse or foreground-transition trace. A presentation API returning
+does not prove that focus changed; delivery-latency recovery messages do not
+measure Tile's callback execution time. Live input/isolation tests can disrupt
+the desktop and should only be run deliberately.
+
 **Tile did not start at sign-in?** Check the log first. No `starting … via the
 OS login item` line for that sign-in means Windows never launched it: confirm
 **Launch Tile at login** is on and that Tile is enabled under Task Manager ▸
@@ -449,7 +480,9 @@ The terminal reports each applied shortcut's route (`Registered`,
 installed or removed, registered-shortcut dispatch, performed window actions,
 and apply/rollback failures. The hook callback itself deliberately does not log:
 Windows can silently remove a low-level hook if its callback blocks for too
-long. Logs go to the launching terminal and to the log file described in
+long. It only accumulates timing/count samples for the owner thread to queue;
+downstream time measures `CallNextHookEx`, separately from Tile's own handling.
+Logs go to the launching terminal and to the log file described in
 [Logs and troubleshooting](#logs-and-troubleshooting).
 
 ## Architecture
