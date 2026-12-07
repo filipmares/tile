@@ -238,6 +238,7 @@ function renderChordList(cfg: Config): void {
 
     const arrows = document.createElement("span");
     arrows.className = "arrows-fixed";
+    arrows.setAttribute("role", "img");
     arrows.setAttribute("aria-label", "Arrow keys");
     for (const glyph of ARROW_GLYPHS) {
       const span = document.createElement("span");

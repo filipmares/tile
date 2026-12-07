@@ -58,7 +58,7 @@
   --accent-fg: #ffffff;
   --focus: #007aff;
 
-  --switch-off: rgba(24, 29, 22, 0.17);
+  --switch-off: rgba(24, 29, 22, 0.48);
   --switch-thumb: #ffffff;
 
   --emerald: #0f9f6e;
@@ -127,7 +127,7 @@
     --accent-fg: #ffffff;
     --focus: #3898ff;
 
-    --switch-off: rgba(255, 255, 255, 0.16);
+    --switch-off: rgba(255, 255, 255, 0.3);
     --switch-thumb: #ffffff;
 
     --emerald: #34d399;
