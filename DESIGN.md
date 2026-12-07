@@ -1,514 +1,377 @@
 ---
 name: Tile
-description: Keyboard-driven window management for macOS and Windows — a system-native utility that stays out of the way.
+description: Keyboard-driven window management for macOS and Windows — calm monochrome chrome, native platform craft, and a single Morning Peach Prism jewel.
 colors:
-  accent: "#2563eb"
-  accent-text: "#ffffff"
-  accent-dark: "#3b82f6"
-  ink: "#1f2937"
-  ink-dim: "#667085"
-  desk: "#f7f8fa"
-  surface: "#ffffff"
-  surface-sunken: "#f1f3f6"
-  hairline: "#dfe3e8"
+  mac-shell-bg: "#e8e7e3"
+  mac-shell-bg-dark: "#0e1014"
+  mac-pane-bg: "#ffffff"
+  mac-pane-bg-dark: "#15181e"
+  mac-ink: "#181d16"
+  mac-ink-dark: "#f2f4f7"
+  mac-ink-2: "#525750"
+  mac-ink-2-dark: "#a0a7b4"
+  mac-ink-3: "#6c706a"
+  mac-ink-3-dark: "#878f9c"
+  mac-cta-bg: "#181d16"
+  mac-cta-fg: "#f5f5f4"
+  mac-cta-bg-dark: "#f5f5f4"
+  mac-cta-fg-dark: "#101215"
+  mac-accent: "#007aff"
+  mac-accent-dark: "#0a84ff"
+  mac-focus: "#007aff"
+  mac-focus-dark: "#3898ff"
+  win-shell-solid: "#f3f3f3"
+  win-shell-solid-dark: "#202022"
+  win-pane-bg: "rgba(255, 255, 255, 0.88)"
+  win-pane-bg-dark: "rgba(255, 255, 255, 0.052)"
+  win-dialog-bg: "#ffffff"
+  win-dialog-bg-dark: "#2c2c2e"
+  win-ink: "#1a1a1a"
+  win-ink-dark: "#ffffff"
+  win-ink-2: "#5a5a5a"
+  win-ink-2-dark: "#b4b7be"
+  win-ink-3: "#6c6c6c"
+  win-ink-3-dark: "#92969f"
+  win-accent: "#005fb8"
+  win-accent-fg: "#ffffff"
+  win-accent-dark: "#60cdff"
+  win-accent-fg-dark: "#001a2e"
+  emerald: "#0f9f6e"
+  emerald-dark: "#34d399"
+  amber: "#d97706"
+  amber-dark: "#fbbf24"
+  coral: "#c42b1c"
+  coral-dark: "#f87171"
   danger: "#b42318"
-  caution-bg: "#fff9eb"
-  caution-border: "#f1c56b"
-  focus: "#2563eb"
+  danger-dark: "#f87171"
+  prism-peach: "#ff8a65"
+  prism-orchid: "#e879f9"
+  prism-indigo: "#6366f1"
+  prism-warm-glow: "#fde047"
+  prism-cool-caustic: "#67e8f9"
 typography:
-  display:
-    fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
-    fontSize: "30px"
-    fontWeight: 700
-    lineHeight: 1.1
-    letterSpacing: "-0.04em"
-  title:
-    fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
-    fontSize: "16px"
-    fontWeight: 700
-    lineHeight: 1.3
-    letterSpacing: "-0.01em"
-  body:
-    fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+  sans-mac:
+    fontFamily: "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"Segoe UI\", \"Helvetica Neue\", Arial, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.45
-    letterSpacing: "normal"
-  label:
-    fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
-    fontSize: "12px"
+  sans-win:
+    fontFamily: "\"Segoe UI Variable Text\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif"
+    fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.45
-    letterSpacing: "normal"
+  mono-mac:
+    fontFamily: "\"JetBrains Mono\", \"Cascadia Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace"
+    fontSize: "12px"
+    fontWeight: 520
     fontFeature: "tabular-nums"
+  mono-win:
+    fontFamily: "\"Cascadia Mono\", \"JetBrains Mono\", Consolas, monospace"
+    fontSize: "12px"
+    fontWeight: 520
+    fontFeature: "tabular-nums"
+  about-name:
+    fontSize: "20px"
+    fontWeight: 600
+    lineHeight: 1.15
+    letterSpacing: "-0.025em"
+  updates-title:
+    fontSize: "18px"
+    fontWeight: 600
+    lineHeight: 1.2
+    letterSpacing: "-0.02em"
+  slide-line:
+    fontSize: "15.5px"
+    fontWeight: 600
+    letterSpacing: "-0.015em"
+  row-label:
+    fontSize: "13px"
+    fontWeight: 500
+  group-label:
+    fontSize: "11px"
+    fontWeight: 500
+    letterSpacing: "0.005em"
 rounded:
-  control: "6px"
-  inner: "8px"
-  card: "10px"
-  mark: "13px"
+  mac-pane: "12px"
+  mac-track: "9px"
+  mac-well: "8px"
+  mac-keycap: "6.5px"
+  mac-button: "999px"
+  win-pane: "6px"
+  win-track: "5px"
+  win-control: "4px"
 spacing:
-  hairline-gap: "6px"
-  tight: "8px"
-  related: "12px"
-  block: "20px"
-  section: "28px"
+  shell-padding: "14px 14px 12px"
+  pane-padding: "9px 12px"
+  group-gap: "9px"
+  row-gap: "8px"
+  card-padding: "28px 26px 24px"
+  welcome-padding: "20px 22px 18px"
 components:
-  button:
-    backgroundColor: "{colors.surface-sunken}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "8px 14px"
-    typography: "{typography.body}"
-  button-hover:
-    backgroundColor: "{colors.hairline}"
-  button-primary:
-    backgroundColor: "{colors.accent}"
-    textColor: "{colors.accent-text}"
-    rounded: "{rounded.control}"
-    padding: "8px 14px"
-  button-danger:
-    textColor: "{colors.danger}"
-    backgroundColor: "{colors.surface-sunken}"
-  binding-key:
-    backgroundColor: "{colors.surface-sunken}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "6px 10px"
-    width: "126px"
-  binding-key-empty:
-    textColor: "{colors.ink-dim}"
-  binding-key-recording:
-    textColor: "{colors.accent}"
-  panel:
-    backgroundColor: "{colors.surface}"
-    rounded: "{rounded.card}"
-    padding: "16px 18px"
-  panel-warning:
-    backgroundColor: "{colors.caution-bg}"
-  card:
-    backgroundColor: "{colors.surface}"
-    rounded: "{rounded.card}"
-    padding: "26px 24px 22px"
-  slide-key:
-    backgroundColor: "{colors.surface-sunken}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "7px 13px"
-  slide-key-done:
-    backgroundColor: "{colors.accent}"
-    textColor: "{colors.accent-ink}"
-  keycap:
-    backgroundColor: "{colors.surface-sunken}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "2px 7px"
-    typography: "{typography.label}"
+  inset-pane-mac:
+    backgroundColor: "{colors.mac-pane-bg}"
+    rounded: "{rounded.mac-pane}"
+    padding: "{spacing.pane-padding}"
+  inset-pane-win:
+    backgroundColor: "{colors.win-pane-bg}"
+    rounded: "{rounded.win-pane}"
+    padding: "{spacing.pane-padding}"
+  button-primary-mac:
+    backgroundColor: "{colors.mac-cta-bg}"
+    textColor: "{colors.mac-cta-fg}"
+    rounded: "{rounded.mac-button}"
+  button-primary-win:
+    backgroundColor: "{colors.win-accent}"
+    textColor: "{colors.win-accent-fg}"
+    rounded: "{rounded.win-control}"
+  keycap-toggle-mac:
+    rounded: "{rounded.mac-keycap}"
+    height: "25px"
+  keycap-toggle-win:
+    rounded: "{rounded.win-control}"
+    height: "24px"
+  toggle-switch-mac:
+    width: "32px"
+    height: "18px"
+    rounded: "{rounded.mac-button}"
+  toggle-switch-win:
+    width: "38px"
+    height: "19px"
+    rounded: "{rounded.mac-button}"
+  jewel-mark-about:
+    width: "56px"
+    height: "56px"
+  jewel-mark-updates:
+    width: "48px"
+    height: "48px"
+  jewel-mark-welcome:
+    width: "28px"
+    height: "28px"
 ---
 
 # Design System: Tile
 
 ## Overview
 
-**Creative North Star: "The Quiet Utility"**
+**Creative North Star: "Calm Monochrome Chrome, One Prism Jewel"**
 
-Tile's job is to move windows, and its interface's job is to be forgotten. Every
-surface is built from the host operating system's own vocabulary — the system UI
-font, a neutral desk-grey page, white cards, hairline borders, one blue accent —
-so that Settings feels like a preference pane rather than a website that happens
-to live in a window. Nothing here competes with the user's actual work; the
-windows on screen are the content, and Tile is the hand that moves them.
+Tile's job is to place windows with zero friction, and its interface's job is to feel like a tactile hardware instrument native to the operating system it runs on. The chrome is intentionally monochrome and quiet — warm paper and specular white panes on macOS Light, deep obsidian on macOS Dark, Mica-tinted surfaces and crisp beveled Fluent 2 controls on Windows 11 — so that every window opens cleanly, reads in a glance, and gets out of the way.
 
-The system is deliberately narrow. One accent colour, one radius family, one
-font stack, four type steps, and a single strip of authored motion. That
-restraint is not minimalism as a style — it is what lets a tray utility open a
-window for eight seconds and close it again without leaving an impression. Where
-the UI does become expressive, it earns it by being literal: the welcome
-screen's miniature desk is not an illustration, it is a live mirror of where the
-real window went.
+All brand colour is concentrated into a single chromatic focal point: the **Morning Peach Prism** app icon. Everywhere else, colour is strictly functional — native platform accents for active controls and focus rings, plus 6px semantic LED dots for live state.
 
-Density follows the task. Settings is a long, scannable list of shortcut rows
-where scanability outranks air; About is a small, centred card, and Welcome is a
-centred composition with no card at all, because in both there is only one thing
-to read. All three derive from the same tokens.
+The UI switches its surface grammar automatically via `html[data-os="mac"]` (default) and `html[data-os="win"]` (set at boot in `apps/tile/ui/src/main.ts`), and follows the host theme automatically via `@media (prefers-color-scheme: dark)` with no manual theme toggle.
 
 **Key Characteristics:**
 
-- System-native by default — the OS font stack, no webfonts, no brand type.
-- One accent (`#2563eb`), used only to mean *active, focused, or done*.
-- Fully flat: tonal layering and 1px hairlines carry every boundary.
-- Automatic light and dark via `prefers-color-scheme` — no manual theme switch.
-- Motion is rare, monotonic, and always inside `prefers-reduced-motion: no-preference`.
+- **Dual-platform native craft:** macOS uses warm paper / obsidian shells, 12px specular inset panes, recessed tracks, frosted glass arrow chips, pill buttons, and calm switches; Windows 11 uses Fluent 2 Mica-tinted gradient shells, 6px Settings cards, 4px sculpted keycaps with a 2px bottom accent bar, 4px beveled buttons, and authentic WinUI 3 hollow-OFF ToggleSwitches.
+- **Single-jewel brand discipline:** The Morning Peach Prism superellipse mark carries all brand chromaticity, framed without CSS corner clipping so its native continuous squircle silhouette floats cleanly over both light and dark panes.
+- **Tactile precision:** Grouped chord rows, recessed modifier tracks, inline lock dots on the last active modifier, joined `T/B/L/R` edge wells in tabular monospace, and hairline sliders.
+- **Semantic LED language:** 6px dots with soft halos (`emerald`, `amber`, `coral`, `accent`, `muted`) report live shortcut readiness, updates, and warnings without shouting.
+- **Platform-accurate geometry units:** Spacing values use native backend coordinate units — **points (`pt`) on macOS** and **physical pixels (`px`) on Windows** — set dynamically at runtime so labels never misrepresent native geometry.
+- **Honest motion:** Every transition and animation is guarded by `@media (prefers-reduced-motion: no-preference)`.
+
+## Brand Identity: Morning Peach Prism
+
+Tile's mark is the **Morning Peach Prism** (`Porcelain + Ghost · Classic ½ + ¼ + ¼`): a luminous continuous superellipse squircle showing Tile's signature three-tile layout.
+
+- **Spectrum Bed:** Diagonal gradient from warm peach (`#ff8a65`) through orchid (`#e879f9`) to electric indigo (`#6366f1`), enriched by a top-left warm radial glow (`#fde047` / `#fb923c`), a bottom-right cool caustic (`#67e8f9` / `#60a5fa`), a subtle white top highlight, and a translucent specular inner squircle rim (`#ffffff` 65% → 14% → 30%).
+- **Tile Layout:**
+  - Elevated **porcelain left `½`** (`#ffffff → #faf5ff → #e9dbfc`, soft white rim).
+  - Active **warm-white top-right `¼`** (`#ffffff → #fffbf2 → #ffe7cc`, crisp white rim).
+  - Frosted translucent **bottom-right `¼` ghost slot** (`#ffffff` 54% → `#f3e8ff` 26%, crisp white outline) representing the next placement slot.
+- **Monochrome Menu Bar / Tray Template:** Solid left `½` + solid top-right `¼` + outlined bottom-right `¼`, preserving silhouette recognition at small tray sizes without colour.
+- **UI Jewel Framing:** Rendered directly on `<img>` at `56×56` on About (`.about__mark`), `48×48` on Software Update (`.updates__mark`), and `28×28` on Welcome (`.welcome__mark`). Never apply CSS `border-radius`, outer bezel boxes, or `box-shadow` to the jewel `<img>` — the PNG asset already defines its continuous superellipse alpha corners. Ambient depth comes solely from alpha-conforming `filter: var(--jewel-shadow)` / `var(--jewel-shadow-sm)`.
 
 ## Colors
 
-A three-step neutral stack in cool grey, one blue accent, and two semantic
-colours that appear only when something is wrong or needs care.
+Every CSS custom property is defined in `apps/tile/ui/src/styles.css`. Surfaces and inks adapt by both OS (`data-os="mac"` vs `data-os="win"`) and colour scheme (`light` vs `dark`).
 
-### Primary
+### macOS (`data-os="mac"`, default)
 
-- **Signal Blue** (`#2563eb`; `#3b82f6` in dark): the only accent. It marks the
-  focus ring, the recording state of a shortcut, the keycaps of a shortcut the
-  app just watched work,
-  the tinted window in the welcome stage, the primary button, and the
-  development-build panel border. It never decorates a heading, a divider, or a
-  background field.
+| Token | Light | Dark | Role |
+| --- | --- | --- | --- |
+| `--shell-bg` / `--shell-solid` | `#e8e7e3` | `#0e1014` | Warm paper / Obsidian window shell |
+| `--pane-bg` | `#ffffff` | `#15181e` | Specular floating inset panes and cards |
+| `--recessed` | `rgba(24, 29, 22, 0.055)` | `rgba(255, 255, 255, 0.055)` | Secondary buttons, tracks, number wells, notes |
+| `--recessed-strong` | `rgba(24, 29, 22, 0.09)` | `rgba(255, 255, 255, 0.095)` | Inactive slider/progress tracks and progress dots |
+| `--recessed-hover` | `rgba(24, 29, 22, 0.11)` | `rgba(255, 255, 255, 0.115)` | Hover fill for recessed buttons |
+| `--pill-active-bg` | `#ffffff` | `rgba(255, 255, 255, 0.155)` | Active modifier keycaps, size pills, welcome keys |
+| `--ink` | `#181d16` | `#f2f4f7` | Primary text |
+| `--ink-2` | `#525750` | `#a0a7b4` | Secondary labels, descriptions, readouts |
+| `--ink-3` | `#6c706a` | `#878f9c` | Inactive keycaps, units, version metadata |
+| `--hairline` | `rgba(24, 29, 22, 0.085)` | `rgba(255, 255, 255, 0.075)` | Internal row and edge-well dividers |
+| `--cta-bg` / `--cta-fg` | `#181d16` / `#f5f5f4` | `#f5f5f4` / `#101215` | High-contrast monochrome primary CTA (`--cta-hover`: `#2c3329` / `#ffffff`) |
+| `--accent` / `--accent-fg` | `#007aff` / `#ffffff` | `#0a84ff` / `#ffffff` | Active switches, slider/progress fill, link underlines |
+| `--focus` | `#007aff` | `#3898ff` | `:focus-visible` 2px focus ring |
+| `--switch-off` / `--switch-thumb` | `rgba(24, 29, 22, 0.48)` / `#ffffff` | `rgba(255, 255, 255, 0.3)` / `#ffffff` | macOS switch track (OFF) and thumb |
 
-### Neutral
+### Windows 11 Fluent 2 (`html[data-os="win"]`)
 
-- **Desk Grey** (`#f7f8fa`; `#17191c` dark): the page behind everything. Named
-  for what it is — the desk the cards sit on.
-- **Card White** (`#ffffff`; `#22262b` dark): every panel, card, list and input
-  fill.
-- **Sunken Grey** (`#f1f3f6`; `#2b3036` dark): the recessed tone — secondary
-  buttons, keycaps, shortcut keys, the mini display in the stage, and the page
-  behind the centred About card. It is not the Welcome window's page: there the
-  mini displays need it, so it is spent inside the composition rather than under
-  it.
-- **Ink** (`#1f2937`; `#f3f4f6` dark): all primary text.
-- **Dim Ink** (`#667085`; `#a8b0bb` dark): descriptions, hints, units, counts,
-  footnotes — anything the eye may skip.
-- **Hairline** (`#dfe3e8`; `#3a414a` dark): every border and divider, always 1px.
+| Token | Light | Dark | Role |
+| --- | --- | --- | --- |
+| `--shell-bg` | `linear-gradient(160deg, #eff2f7 0%, #f3f3f3 48%, #f1f0f5 100%)` | `linear-gradient(160deg, #1d2026 0%, #202022 50%, #1e1e23 100%)` | Mica-tinted backdrop gradient |
+| `--shell-solid` | `#f3f3f3` | `#202022` | Solid backdrop fallback & slider thumb ring |
+| `--pane-bg` | `rgba(255, 255, 255, 0.88)` | `rgba(255, 255, 255, 0.052)` | Translucent Fluent Settings cards |
+| `--dialog-bg` | `#ffffff` | `#2c2c2e` | Solid opaque background for `<dialog>` overlays |
+| `--win-track` | `rgba(0, 0, 0, 0.048)` | `rgba(0, 0, 0, 0.24)` | Recessed modifier/size tracks, wells, status pills |
+| `--win-card-border` | `rgba(0, 0, 0, 0.06)` | `rgba(255, 255, 255, 0.06)` | Subtle border on tracks, wells, and notes |
+| `--win-ctrl` / `--win-ctrl-hover` | `rgba(255, 255, 255, 0.92)` / `rgba(255, 255, 255, 1)` | `rgba(255, 255, 255, 0.068)` / `rgba(255, 255, 255, 0.105)` | Sculpted control fill and hover fill |
+| `--win-ctrl-border` / `--win-ctrl-bottom` | `rgba(0, 0, 0, 0.075)` / `rgba(0, 0, 0, 0.18)` | `rgba(255, 255, 255, 0.085)` / `rgba(255, 255, 255, 0.12)` | Fluent top/side border and stronger bottom bevel |
+| `--win-sw-stroke` | `rgba(0, 0, 0, 0.48)` | `rgba(255, 255, 255, 0.54)` | WinUI 3 hollow-OFF ToggleSwitch stroke |
+| `--ink` / `--ink-2` / `--ink-3` | `#1a1a1a` / `#5a5a5a` / `#6c6c6c` | `#ffffff` / `#b4b7be` / `#92969f` | Three-tier text hierarchy |
+| `--hairline` | `rgba(0, 0, 0, 0.072)` | `rgba(255, 255, 255, 0.07)` | Internal dividers |
+| `--accent` / `--accent-fg` | `#005fb8` / `#ffffff` | `#60cdff` / `#001a2e` | Fluent accent (switches, keycap indicator bar, slider) |
+| `--cta-bg` / `--cta-fg` / `--cta-hover` | `#005fb8` / `#ffffff` / `#0055a5` | `#60cdff` / `#001a2e` / `#7ad5ff` | Fluent primary CTA |
+| `--focus` | `#005fb8` | `#60cdff` | `:focus-visible` 2px focus ring |
 
-### Tertiary
+### Shared Semantic & Stage Tokens
 
-- **Fault Red** (`#b42318`; `#f97066` dark): conflict notes, destructive
-  actions, the clear-binding button on hover. Text only — never a fill.
-- **Caution Sand** (`#fff9eb` fill / `#f1c56b` border; `#332a16` / `#6b5520`
-  dark): the warning panel, and the border a refused pane borrows for the length
-  of its shake. The welcome deck's note is dim ink, not caution: by the time it
-  speaks, the shake has already said no, and all the words have left to do is
-  say what to press instead.
+| Token | Light | Dark | Role |
+| --- | --- | --- | --- |
+| `--emerald` | `#0f9f6e` | `#34d399` | Active shortcuts LED, completed walkthrough steps, stage tray pip |
+| `--amber` / `--amber-tint` | `#d97706` / `rgba(217, 119, 6, 0.11)` | `#fbbf24` / `rgba(251, 191, 36, 0.12)` | Caution/update-available LED, warning strip, refused stage pane border |
+| `--coral` | `#c42b1c` | `#f87171` | Error LED and error strip pip |
+| `--danger` / `--danger-tint` | `#b42318` / `rgba(180, 35, 24, 0.09)` | `#f87171` / `rgba(248, 113, 113, 0.14)` | Destructive text, danger button hover tint, error strip fill |
+| `--stage-wall` | `radial-gradient(circle at 22% 18%, rgba(99, 102, 241, 0.24), transparent 56%), radial-gradient(circle at 80% 82%, rgba(56, 189, 248, 0.20), transparent 56%), linear-gradient(135deg, #dfe4ef 0%, #e7e5e0 100%)` | `radial-gradient(circle at 22% 18%, rgba(99, 102, 241, 0.30), transparent 56%), radial-gradient(circle at 80% 82%, rgba(56, 189, 248, 0.22), transparent 56%), linear-gradient(135deg, #10131a 0%, #171b24 100%)` | Miniature desktop wallpaper inside `#welcome`'s live monitor preview |
+| `--stage-glass` / `--stage-glass-border` | `rgba(255, 255, 255, 0.78)` / `rgba(24, 29, 22, 0.14)` | `rgba(255, 255, 255, 0.11)` / `rgba(255, 255, 255, 0.18)` | Frosted miniature window pane on the Welcome stage |
+| `--stage-ghost-border` / `--stage-ghost-bg` | `rgba(24, 29, 22, 0.36)` / `rgba(24, 29, 22, 0.04)` | `rgba(255, 255, 255, 0.52)` / `rgba(255, 255, 255, 0.06)` | Dashed snap-target preview inside the Welcome stage |
 
-### Named Rules
+### Named Color Rules
 
-**The One Blue Rule.** Blue means *this is live*: focused, recording, active,
-done. If an element is not in one of those states, it is grey. A blue that means
-"important" or "on brand" is a bug.
+**The Single-Jewel Rule.** The Morning Peach Prism app mark is the only multi-colour object in UI chrome. Chrome stays monochrome; accents stay native; semantic tints appear only on quiet status strips and 6px LEDs. The sole intentional exception is `--stage-wall` inside `#welcome`'s miniature monitor preview, which depicts a soft indigo/cyan desktop wallpaper behind the frosted moving window pane rather than UI chrome.
 
-**The Three Tones Rule.** Depth is exactly three greys deep — desk, card, sunken
-— plus a hairline. A fourth tone means the layout, not the palette, needs
-fixing.
+**The Platform CTA Rule.** On macOS, primary buttons use high-contrast monochrome ink (`--cta-bg` `#181d16` Light / `#f5f5f4` Dark) so the shell remains calm and paper-like while `--accent` is reserved for live controls (switches, sliders, progress). On Windows 11, primary buttons use Fluent accent (`#005fb8` Light / `#60cdff` Dark) to match native WinUI 3 dialogs and Settings pages.
 
-**The Semantic Pair Rule.** Red and sand are reserved: red states a problem,
-sand asks for attention. Neither is available for emphasis.
+**The Semantic LED Rule.** Status indicators use 6px circular dots (`.led`) with subtle `color-mix` halos rather than noisy badges: emerald = active/healthy, amber = update available or attention needed, coral = error/blocked, accent = in-progress (with optional `.led--pulse`), muted = idle.
 
 ## Typography
 
-**Display Font:** the host system UI stack (`-apple-system`,
-`BlinkMacSystemFont`, `Segoe UI`, `Roboto`, sans-serif)
-**Body Font:** the same stack — there is only one.
-**Label/Mono Font:** none. Keycaps and shortcut keys use the body face with
-tabular figures.
+No webfonts are bundled. Both platforms use native OS UI stacks paired with monospace tabular figures for numeric readouts, version tags, and keycaps.
 
-**Character:** whatever the operating system considers its own voice. San
-Francisco on macOS, Segoe on Windows. The pairing has no personality by design,
-which is the personality: Tile reads as part of the system it is adjusting.
+- **macOS Sans (`--font-sans`):** `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif`
+- **macOS Mono (`--font-mono`):** `"JetBrains Mono", "Cascadia Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace`
+- **Windows Sans (`--font-sans`):** `"Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif`
+- **Windows Mono (`--font-mono`):** `"Cascadia Mono", "JetBrains Mono", Consolas, monospace`
 
 ### Hierarchy
 
-- **Display** (700, 30px, 1.1, -0.04em): the app name on the About card. One per
-  window, at most.
-- **Title** (700, 16px, 1.3, -0.01em): section and panel headings in Settings,
-  and the instruction line on a welcome slide — the one thing on that slide the
-  user must read.
-- **Body** (400, 14px, 1.45): the root size and everything unspecified. Settings
-  is capped at a 680px column, the centred cards at 468px, so the measure stays
-  well inside a comfortable read.
-- **Label** (400, 12px, tabular figures): descriptions, hints, counts, keycaps,
-  footnotes. 11px exists for the single quietest line on a card and nowhere else.
+- **About Title** (`20px`, 600, 1.15, `-0.025em`): App name on `#about`.
+- **Updates Title** (`18px`, 600, 1.2, `-0.02em`): Heading on `#updates`.
+- **Welcome Instruction** (`15.5px`, 600, `-0.015em`): Primary prompt on each Welcome slide.
+- **Welcome Wordmark** (`15px`, 600, `-0.015em`): Quiet lockup next to the 28px mark.
+- **Dialog Title** (`14px`, 600): Confirmation dialog headings.
+- **Row / Control Label** (`13px`, 500): Primary chord group names and toggle labels.
+- **Secondary / Note / Button** (`12px`–`12.5px`, 450–560): Descriptions, sub-toggles, status lines, buttons.
+- **Group Label & Status Chip** (`11px` macOS / `11.5px` 600 Windows): Section headings above each inset pane.
+- **Monospace Values & Units** (`10px`–`12px`, `font-variant-numeric: tabular-nums`): Gap values, `T/B/L/R` edge letters, `pt`/`px` units, animation milliseconds, fraction pills (`½ ⅔ ¾ ¼ ⅓`), and version tags.
 
-Semi-bold weights (550/650) mark a row label or a small subheading where 700
-would shout at 13px. The welcome wordmark is one of them: 15px/650, a step
-*below* the instruction it sits above, because the branding is the frame and the
-instruction is the point.
+### Named Typography Rules
 
-### Named Rules
+**The System Face Rule.** Never ship a custom webfont. Tile speaks with the operating system's own sans and monospace faces.
 
-**The System Face Rule.** No webfont, ever. Tile inherits the OS UI font so an
-update to the OS updates Tile.
+**The Tabular Figures Rule.** Every number or keycap that updates in place — shortcut status count, gap wells, animation ms readout, version tags, size fractions — uses `font-variant-numeric: tabular-nums` so layout geometry never jitters.
 
-**The Tabular Numbers Rule.** Anything that changes in place while the user
-watches — a step count, a version, a millisecond value, a shortcut — uses
-`font-variant-numeric: tabular-nums` so it cannot twitch.
+**The Platform Coordinate Unit Rule.** Tile geometry uses **points (`pt`) on macOS** and **physical pixels (`px`) on Windows**. UI labels (`#gap-unit` in `settings.ts`) and documentation must reflect the platform-native unit and never claim backend-native distances are universally `"px"`.
 
-## Layout
+## Layout & Window Sizing
 
-Two spatial models, both from the same tokens.
+Window dimensions are defined in `apps/tile/src/window.rs` and paired with focused single-column compositions in `apps/tile/ui/src/styles.css`:
 
-**Settings (and All Shortcuts)** is a single 680px column, centred, with 32px of
-top padding and 28px between sections. Content is a vertical stack of panels and
-list rows; there is no grid, no sidebar, and no second column at any width. Rows
-are `1fr auto` grids — label left, control right — collapsing to a single column
-below 560px, where the label moves above its control and shortcut keys stretch
-full width.
+- **Settings (`520 × 560`, min `440 × 460`, resizable):** Single-column chord sheet capped at `max-width: 520px` with `14px 14px 12px` outer padding. Four grouped inset panes stacked with `9px` gaps:
+  1. **Shortcuts** — live status chip (`N chords active` + semantic LED) in header, two chord rows (`Move & size` and `Switch display`) with inline modifier keycap strips + `+` + fixed arrow chip (`← ↑ ↓ →`), and a live composed-gesture footnote explaining corners (`side → ↑/↓`) and center column (`↑` twice).
+  2. **Repeat press** — `Cycle window widths` toggle + inline fraction pills (`½ ⅔ ¾ ¼ ⅓`).
+  3. **Spacing** — `Between` numeric well with platform unit (`pt` / `px`), joined `T / B / L / R` edge-gap well, and sub-toggles (`Skip top edge`, `Main display only`).
+  4. **System** — `Animate snaps` toggle with hairline `40–1000 ms` slider, `Launch Tile at login` / `Start with Windows` toggle, and right-aligned mono version tag.
+  - Footer pinned via `margin-top: auto` with `Show welcome guide` on the left and `Restore defaults` (danger ghost) on the right.
+  - **Narrow breakpoint (`460px`):** Below `460px`, `.chord-row` and `.sheet-row` wrap cleanly and `.slider-wrap` expands to `100%` width.
+- **Welcome (`520 × 560`, min `460 × 500`, resizable):** Centered inset card (`width: min(100%, 484px)`, `padding: 20px 22px 18px`, `gap: 16px`) over the OS shell, housing the compact 28px lockup, live miniature multi-display stage (`138px` tall), sliding shortcut deck, fixed-height note slot (`34px` so messages never shift layout), progress pill dots, and `Skip guide` action.
+- **About (`420 × 420`, fixed):** Centered single-jewel card (`width: min(100%, 356px)`, `padding: 28px 26px 24px`) with the `56×56` Morning Peach Prism icon, title, mono version, full-width primary/secondary action buttons, inline update status, and license footnote.
+- **Software Update (`420 × 460`, min `380 × 380`, fixed):** Centered single-jewel card (`width: min(100%, 356px)`) with the `48×48` icon, title, mono version, recessed status pill with semantic LED, scrollable release notes box (`max-height: 136px`), progress bar & detail readout, and full-width action stack.
 
-**The About window** is a centred composition: a single card of
-`min(100%, 360px)`, auto-margined inside a sunken-grey page so it sits optically
-centred in a window taller than itself and still scrolls from the top when it is
-not.
+## Elevation, Lighting & Shadows
 
-**The Welcome window** is the same centred column at `min(100%, 468px)`, but
-with no card: no fill, no border, no radius, sitting directly on card white. A
-card exists to separate its contents from a page, and this window has no page
-and nothing else on it — the border was an outline drawn around the whole
-contents of a window that already has a frame. The window is the card. The page
-tone changes with it: sunken grey is needed *inside* the composition, for the
-stage's mini displays, so it cannot also be the ground they sit on.
+Elevation is disciplined and tactile — never decorative drop shadows on arbitrary controls.
 
-Spacing rhythm runs 6 / 8 / 12 / 20 / 28: hairline gaps inside a control cluster,
-8 between siblings, 12 between related blocks, 20 between the parts of a card,
-28 between whole sections. Space above a heading always exceeds the space below
-it.
+- **Inset Panes (`--pane-shadow`):**
+  - *macOS Light:* top specular highlight (`inset 0 1px 0 rgba(255, 255, 255, 0.96)`), ultra-fine `0.5px` perimeter ring (`rgba(40, 20, 60, 0.09)`), and soft 2px contact shadow (`0 2px 6px -2px rgba(40, 20, 60, 0.07)`).
+  - *macOS Dark:* subtle top edge catch-light (`inset 0 1px 0 rgba(255, 255, 255, 0.09)`), `0.5px` rim (`rgba(255, 255, 255, 0.065)`), and grounded dark shadow (`0 2px 10px -3px rgba(0, 0, 0, 0.52)`).
+  - *Windows 11 Light:* subtle bottom bevel (`inset 0 -1px 0 rgba(0, 0, 0, 0.08)`) + `1px` crisp perimeter stroke (`rgba(0, 0, 0, 0.058)`).
+  - *Windows 11 Dark:* top specular edge (`inset 0 1px 0 rgba(255, 255, 255, 0.075)`) + `1px` subtle perimeter stroke (`rgba(255, 255, 255, 0.055)`).
+- **Recessed Wells & Keycaps (macOS):** `--recessed-inset` pushes modifier tracks and numeric wells gently into the pane; active pills lift back up with `--pill-shadow`; fixed arrows sit in frosted glass (`--glass-cap-bg` / `--glass-cap-shadow`).
+- **Morning Peach Prism Ambient Depth (`--jewel-shadow` / `--jewel-shadow-sm`):**
+  - *Light:* `drop-shadow(0 8px 18px rgba(154, 62, 178, 0.28)) drop-shadow(0 3px 6px rgba(58, 16, 102, 0.16))` (and smaller `0 3px 8px` / `0 1px 2.5px` variant for 28px mark).
+  - *Dark:* `drop-shadow(0 10px 22px rgba(210, 92, 212, 0.30)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.52))` (and smaller `0 3px 9px` / `0 1px 3px` variant for 28px mark).
+  - Applied via CSS `filter` directly to the transparent-cornered PNG `<img>` so the warm-violet glow conforms cleanly to the superellipse alpha mask without corner clipping.
+- **Stage Window State Shadows:** Inside `#welcome`, `.stage__pane` uses `0 8px 18px -6px rgba(0, 0, 0, 0.42)` when floating and tightens to `0 3px 8px -3px rgba(0, 0, 0, 0.30)` when snapped (`.stage__pane--snapped`), encoding before/after placement state.
+- **Modal Dialogs:** `var(--pane-shadow), 0 20px 44px -14px rgba(0, 0, 0, 0.35)` above a `rgba(0, 0, 0, 0.42)` backdrop with `blur(4px)`.
 
-The only breakpoint is 560px — the width at which a Settings window stops being
-a two-column form. There is no mobile; these are desktop windows the user can
-drag narrow.
+## Shapes & Radii
 
-## Elevation & Depth
+Each OS follows its native geometry family:
 
-**There are no shadows.** Depth is entirely tonal: the desk grey recedes, the
-card white advances, the sunken grey pushes controls back into the surface, and
-a 1px hairline draws every boundary. A card is legible as a card because it is a
-different tone than what is behind it, not because it floats.
-
-The one exception is not decoration and is not elevation in the visual sense:
-inside the welcome screen's stage, the miniature window carries a shadow that
-*encodes state* — a lifted, diffuse shadow when the window is floating, a tight,
-close one when it is snapped flush to an edge. Remove it and the stage loses the
-difference between before and after. It is a picture of a window, not a UI
-surface, and it is the only place the rule bends.
-
-### Shadow Vocabulary
-
-Both are black, never `--text`. A foreground-tinted shadow inverts with the
-theme, and in dark mode a window would wear a white halo — a glow, not a window
-lifted off a desk.
-
-- **Floating window** (`box-shadow: 0 7px 14px -6px rgb(0 0 0 / 55%)`):
-  the stage's pane before it is snapped.
-- **Snapped window** (`box-shadow: 0 2px 4px -2px rgb(0 0 0 / 40%)`):
-  the same pane once Tile has placed it.
-
-A focus ring (`box-shadow: 0 0 0 2px` of 30% accent, on a recording shortcut) is
-a state indicator, not depth, and is exempt.
-
-### Named Rules
-
-**The Flat Rule.** Surfaces do not cast shadows. If two things need separating,
-change the tone or draw a hairline. A shadow is only permitted when it carries
-information a tone cannot.
-
-## Shapes
-
-One radius family, scaled to the size of the thing: 6px for controls (buttons,
-inputs, selects, keycaps, shortcut keys), 8px for inner blocks (notes, the
-deck, the stage's screens), 10px — the `--radius` token — for every card,
-panel and grouped list, and 13–14px for the app mark, which is the icon's own
-squircle and not a UI radius.
-
-Borders are always exactly 1px and always the hairline colour; the one deviation
-is the settings keycap, whose bottom border is 2px so it reads as a physical
-key. Grouped
-lists share a single outer border and separate their rows with internal
-hairlines rather than gaps, so a list of shortcuts reads as one object.
-
-Nothing is circular except the welcome deck's progress dots (6px), which stretch
-to a 16px pill on the slide the user is on.
+- **macOS (`data-os="mac"`):** `12px` inset panes (`--pane-radius`), `10px` status pills & welcome stage screens, `9px` modifier/size tracks, `8px` glass arrow chips / numeric wells / notes / slide keys, `6.5px` keycaps & size pills, `999px` pill buttons & switches.
+- **Windows 11 (`data-os="win"`):** `6px` Fluent Settings cards (`--pane-radius`) & stage screens, `5px` modifier/size tracks, `4px` beveled buttons, sculpted keycaps, size pills, arrow chips, numeric wells, notes, status pills, and hint banners. Switches remain pill-shaped (`999px`) per WinUI 3 ToggleSwitch spec.
+- **High-Contrast Fallback:** `@media (forced-colors: active)` restores native system checkbox rendering (`appearance: auto`, `16×16`) for `.toggle-switch` so state remains unmistakable in Windows High Contrast themes.
 
 ## Components
 
-### Buttons
+### Buttons (`.button`, `.button--primary`, `.button--ghost`, `.button--danger`)
 
-- **Shape:** softly rounded (6px), 8px × 14px padding, body type at inherited
-  size.
-- **Default:** sunken grey fill, ink text, hairline border. Hover deepens the
-  fill to the hairline colour; there is no lift, scale, or shadow.
-- **Primary:** accent fill, white text, transparent border. Hover brightens it
-  5% rather than changing hue. One primary per window, at the point of exit.
-- **Danger:** the default button with red text. Destructive actions never get a
-  filled red button.
-- Buttons in a card row stretch to equal width (`flex: 1`); buttons in a footer
-  sit at their natural width.
+- **macOS:** Full pill (`999px`), borderless recessed fill (`--recessed`, hover `--recessed-hover`); primary uses monochrome ink (`--cta-bg` / `--cta-fg`); danger uses `--danger` text and `--danger-tint` hover background (never a solid red fill).
+- **Windows 11:** `4px` radius, beveled `1px` border (`--win-ctrl-border`, bottom `--win-ctrl-bottom`) over `--win-ctrl`; primary uses Fluent accent (`--cta-bg` / `--cta-fg`, 600 weight); danger uses `--danger` text with tinted hover fill and subtle danger border.
 
-### Cards / Containers
+### Tactile Modifier Tracks & Size Pills (`.mod-strip`, `.keycap-toggle`, `.size-pill`)
 
-- **Corner Style:** 10px.
-- **Background:** card white on a desk-grey (Settings) or sunken-grey (About,
-  Welcome) page.
-- **Shadow Strategy:** none — see Elevation & Depth.
-- **Border:** 1px hairline.
-- **Internal Padding:** 16–18px for a Settings panel, 26/24/22 for a centred
-  card.
+- Inline toggleable modifier keycaps (`^ ⌥ ⇧ ⌘` on macOS, `Ctrl Alt Shift Win` on Windows) and repeat-press fraction pills (`½ ⅔ ¾ ¼ ⅓`) sit inside a recessed track.
+- **Modifier Lock Dot (`.keycap-toggle__lock`):** When only one modifier remains active in a chord group, its keycap stays disabled at full opacity (`cursor: default`) and displays a `3.5px` top-right dot (`--ink-3`) indicating it cannot be toggled off.
+- **Windows Fluent Indicator:** Active Windows keycaps and size pills draw a `2px` bottom accent bar (`::after`, `background: var(--accent)`) inside their beveled control frame.
 
-### Inputs / Fields
+### Switches (`.toggle-switch`, `.toggle-switch--sm`)
 
-- **Style:** card-white fill, 1px hairline, 6px radius, inherited font. Selects
-  are 190px minimum; number fields 64–72px; ranges take the accent colour.
-- **Focus:** a 2px accent outline offset by 2px — the same ring everywhere,
-  applied via `:focus-visible` so pointer users never see it.
-- **Disabled:** 0.55 opacity and `cursor: not-allowed`, inherited by whole
-  fieldsets rather than styled per control.
-- **Field row:** a 170px label column and a flexible control column, collapsing
-  to stacked blocks below 560px.
+- Native `<input type="checkbox">` styled as a calm macOS switch (`32×18` default, `28×16` small) or an authentic WinUI 3 ToggleSwitch (`38×19` default, `34×17` small) with a hollow outline when OFF and filled Fluent accent with inverted thumb when ON.
 
-### Signature Component — the shortcut row
+### Spacing Wells (`.num-well`, `.edges-pill`)
 
-The unit Settings is made of. A `1fr auto` grid: action name left, then a
-126px-wide keycap button showing the bound chord in tabular figures, then a
-clear button. Empty bindings read as dim italic placeholder text; a row being
-recorded turns its keycap accent-coloured and wraps it in the accent ring.
-Conflicts and hints drop onto a full-width third line beneath, red for a
-conflict and dim for information. Rows never move or resize between states — only
-their colour changes — so recording a shortcut cannot reflow the list under the
-user's cursor.
+- `Between` numeric input with inline monospace unit (`pt` on macOS, `px` on Windows) paired beside a joined `T / B / L / R` 4-cell pill separated by internal `1px` hairlines. Native browser spin buttons are suppressed; `:focus-visible` draws an inset `2px` focus ring (`outline-offset: -2px`).
 
-### Signature Component — the shortcut slide
+### Hairline Slider (`.slider-input`)
 
-The welcome deck deals one shortcut at a time, and each slide is exactly three
-tiers, top to bottom: an instruction in 15px/650 telling the user what to do
-("Snap the window left."), the keycaps that do it, and one dim 12px line saying
-what the press actually gets them ("It takes the left half of whichever display
-it is on."). The order is deliberate — ask, show the key, then explain the
-result — so a user who already knows the answer never has to read past the
-keycaps. Nothing on a slide is decoration; drop any tier and the slide either
-stops asking, stops teaching, or stops meaning anything.
+- `4px` track filled up to `--slider-pct` in `--accent`. macOS renders a white `14px` thumb with soft shadow; Windows renders an accent core with a `3px` `--shell-solid` halo and subtle outer ring. Disabled state fades the parent `.slider-wrap--disabled` uniformly (`opacity: 0.45`) without double-fading the `<input>`.
 
-Above the deck sits the smallest possible frame: a 28px mark and a "Tile"
-wordmark on one line, then a single dim lede that counts the deck out loud
-("Four shortcuts, pressed for real — each one moves the window behind this
-card."). The count is read from the slides that were actually built, never
-hardcoded, so a machine missing a binding gets a shorter deck and an honest
-sentence. The lede is spent once the walkthrough is over: on the closing slide
-it goes `visibility: hidden`, not `display: none`, so the composition below it
-does not jump at the last moment. The deck is four shortcuts and a close: snap left, snap
-right, cycle the width, fill the screen, done. Every one of the five is a key —
-Return finishes it — because a walkthrough that teaches the keyboard and then
-asks for the mouse has stopped believing its own lesson. The cycle slide is the only one
-that outlasts a single press; a row of size glyphs (½ ⅔ ⅓) lights up one at a
-time and the slide stands until every one of them has. The keyboard is the only way forward — the slide is
-left behind when the backend reports that its shortcut really moved a window,
-never on a click. A window that was *already* where the slide asked counts too:
-Tile agreeing with the user is not Tile failing them, and treating a no-op as a
-miss makes the first slide unpassable for anyone whose window happened to start
-left-snapped. Proving it fills the keycaps with accent, and 520ms later the
-track slides on in 360ms. That hold is the pane's own 420ms travel plus a beat
-to register it, not a pause laid on top: the deck waits exactly as long as the
-proof takes and no longer, because this is a keyboard flow and every idle
-frame between a correct press and the next instruction reads as lag. Slides
-are laid out but `visibility: hidden` off-screen, so the track is as tall as its
-tallest slide and advancing never resizes the card under the user.
+### Welcome Walkthrough (`.welcome`, `.stage`, `.deck`)
 
-### Signature Component — the stage
+- **Guided Stage (`.stage`):** Renders one `16:10` mini display per real monitor (up to three) with a menu bar (top on macOS, flipped to bottom taskbar on Windows via `.stage--tray-bottom`) and a glowing emerald Tile status pip. A frosted glass `.stage__pane` mirrors real window placement in `420ms` while a dashed `.stage__ghost` previews the next shortcut's target.
+- **Keyboard-Driven Proof:** Each slide presents instruction → keycap(s) → concise detail. Proving a shortcut turns `.slide__key` emerald (`#0b7a55` Light / `#34d399` Dark) and advances `.deck__track` in `360ms`. A wrong press shakes the pane horizontally (`pane-refuse`, `340ms`) with an amber border; three wrong presses reveal `Esc` exit.
+- **Focus Honesty:** The welcome window remains unfocused and floating above the user's target window during global shortcut steps so presses move the real window behind it, then promotes and takes focus once at the closing slide (or on `Esc` rescue) so `Return` / `Esc` work cleanly.
 
-A miniature of the user's desk: one 16:10 mini display per real display, each
-with a menu-bar strip (flipped to the bottom on Windows) and a single accent dot
-standing for Tile itself. A tinted pane inside is positioned against the
-measured boxes of those displays and travels to its new slot in 420ms whenever
-the real window moves. A dashed hairline outline, drawn in dim ink and never in
-accent, shows where the current slide's shortcut would put it. The outline is a
-promise about the next press and the pane is a report of the last one.
+## Motion & Accessibility
 
-The pane may show a move that did not happen in exactly one case: the press was
-real but there was no window to move. An empty desk is common on a first run and
-must not dead-end the walkthrough, so the pane travels anyway and the note under
-the deck says the move was a preview. The rule the exception keeps is the real
-one — the pane never *silently* shows a hypothetical. Whenever it is not
-reporting, the screen says so in words.
+All transitions and keyframe animations live inside `@media (prefers-reduced-motion: no-preference)`:
 
-The pane may also decline to show a move that *did* happen: a press the current
-slide did not ask for. The deck is a lesson with an order, and mirroring a
-detour would teach the detour. Instead the pane shakes in place — translation
-only, 340ms, no travel, because not going anywhere is the whole message — takes
-the caution border for the same beat, and a dim line under the deck names the
-key that was wanted. This leaves the stage briefly disagreeing with the real
-desk, which is why it is written down: it costs one wrong press, is repaired by
-the next right one, and is the smaller lie than a walkthrough that quietly
-rewards ignoring it. A wrong key is answered whether or not it moved anything,
-so the maximize slide — where the window is often already maximized — is not the
-one slide that says nothing.
-
-The note under the deck holds its line whether or not it is speaking. The
-composition is vertically centred, so a message that appears from nothing would
-shove the very thing it is talking about.
-
-The welcome window does not take focus while it is teaching, so the window the
-user was already working in stays the one Tile moves. It floats above that
-window instead, because being seen and being focused are different needs: an
-accessory app's window is not raised for it, but a walkthrough that took focus
-would make itself the target and move its proof out of sight.
-
-It takes focus exactly once, on arrival at the closing slide, and the reason is
-the same reason it refused focus before. The deck is keyboard-driven end to
-end — but the first four steps are driven by *global* shortcuts, which do not
-need this window listening, and the last step is an ordinary Return, which does.
-By then there is no shortcut left to demonstrate and nothing left to move, so
-the cost of being frontmost has gone to zero while the need has appeared. The
-dismiss button takes the focus ring on the same beat, so the key is visible
-before it is pressed.
-
-Focus here means three things, not one, and the first two are the ones that
-look like they worked. Tile is an accessory app, and AppKit will not make a
-window key while the app behind it is inactive — so ordering the window forward
-succeeds and changes nothing. Activating the app is the missing half, but it has
-to happen on the main thread, and a command handler is not on it, so the call
-returns cleanly from the wrong thread and does nothing at all. And on macOS 14
-and later, activation is *cooperative*: a background accessory app asks, and the
-window server is entitled to say no. It does.
-
-So Tile becomes a regular app for as long as the welcome window is open, and
-hands the policy back the moment it closes. **A Dock icon appears** — the honest
-price of a window that can be typed into, paid once, by the only window in the
-app that ever needs the keyboard. It is promoted at the closing slide rather
-than at open, because the transition can itself activate the app, and doing that
-mid-walkthrough would steal the very focus the deck spends four slides
-protecting.
-
-There is one earlier exit, and it opens only when the deck has failed. Three
-wrong keys in a row is not someone who needs the instruction repeated a fourth
-time; it is someone who wants out and has no way to say so, because Skip is a
-mouse target precisely for the reason above. But that reason has just failed on
-its own terms — the shortcuts are not landing here anyway — so the deck stops
-insisting, takes the keyboard, and puts the exit under Esc, the key someone
-stuck is already reaching for. The Esc hint stays hidden until that moment: a
-key that the window cannot yet receive would be a lie. The deck offers the exit;
-it does not take it, and one right key puts the count back to zero.
-
-A key is credited to whichever unfinished slide teaches it, not only to the
-slide showing. Someone who already knows Tile should not be refused for proving
-it in a different order than the deck happened to choose, so an early press ticks
-its own slide off and the deck resumes at the first one still standing. The size
-cycle is left out of this: it is a lesson about pressing one key repeatedly, and
-a single press of it has not shown that.
+- **Card entrance (`fade-in`):** `220ms ease-out both` (`opacity: 0`, `translateY(5px)` → rest) on `.about`, `.updates`, and `.welcome`.
+- **Stage travel & deck slide:** `cubic-bezier(0.22, 1, 0.36, 1)` — `420ms` for `.stage__pane` / `.stage__ghost` geometry, `360ms` for `.deck__track`, `200ms` for progress pill expansion, `160ms` for switch thumb travel. (Disabled during measurement via `.stage--measuring`.)
+- **Control state transitions:** `140ms ease` on buttons, keycaps, size pills, and switches; `220ms ease-out` on welcome slide keycaps.
+- **Refusal shake (`pane-refuse`):** `340ms ease-in-out` horizontal shake (`-5px / 5px / -3px / 2px / 0`).
+- **In-progress pulse (`led-pulse`):** `1.5s ease-in-out infinite` opacity oscillation on `.led--pulse`.
+- **Keyboard Focus:** Every interactive element uses `:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }` (inset `-2px` inside numeric wells). Programmatic container focus on `#updates` suppresses its own box ring (`.updates:focus { outline: none; }`) so focus rings appear only on interactive controls.
 
 ## Do's and Don'ts
 
-### Do:
+### Do
 
-- **Do** build from the four CSS custom properties that already exist
-  (`--surface`, `--surface-2`, `--border`, `--text`) before introducing a value.
-- **Do** separate surfaces with a tone change plus a 1px hairline.
-- **Do** reserve the accent for live states: focus, recording, active, done.
-- **Do** use `:focus-visible` with the 2px accent outline for every interactive
-  element — the app is keyboard-first and the ring is the product.
-- **Do** put every transition and animation inside
-  `@media (prefers-reduced-motion: no-preference)`, and keep easing monotonic
-  (`cubic-bezier(0.22, 1, 0.36, 1)` or a plain `ease-out`).
-- **Do** give anything that updates in place tabular figures.
-- **Do** keep both light and dark correct in the same edit; the dark palette is
-  a `prefers-color-scheme` block a few lines above, not a later task.
+- **Do** author every surface, text, border, and accent from the existing CSS custom properties in `apps/tile/ui/src/styles.css`, keeping `data-os="mac"`, `data-os="win"`, Light, and Dark in sync within the same edit.
+- **Do** frame the Morning Peach Prism icon without CSS `border-radius` clipping or outer bezels, using `filter: var(--jewel-shadow)` / `var(--jewel-shadow-sm)` so shadows follow its native superellipse silhouette.
+- **Do** express backend-native spacing distances using platform-accurate units (`pt` on macOS, `px` on Windows).
+- **Do** keep every transition and keyframe animation inside `@media (prefers-reduced-motion: no-preference)`.
+- **Do** use `font-variant-numeric: tabular-nums` on every live numeric readout, version tag, and keycap.
+- **Do** preserve `:focus-visible` focus rings and `@media (forced-colors: active)` legibility across all controls.
 
-### Don't:
+### Don't
 
-- **Don't** add a `box-shadow` or `drop-shadow` to a UI surface. The two shadows
-  in the codebase encode window state inside the stage; that is the whole budget.
-- **Don't** introduce a webfont, an icon font, or an icon package. Icons are
-  inline SVG; type is the system stack.
-- **Don't** use blue for emphasis, headings, or brand presence.
-- **Don't** fill anything with red. Red is text.
-- **Don't** add a fourth neutral tone or a second radius family.
-- **Don't** animate an entrance on more than one element per window; one
-  authored moment, and on the welcome screen it is already spent on the payoff
-  of a press — the pane travels, the keycaps light, the deck advances.
-- **Don't** let a state change reflow a list. Colour changes; geometry holds.
-- **Don't** show a control, count, or claim the app cannot verify — the UI is
-  bound by the product's honesty rule as tightly as by its palette.
+- **Don't** add brand gradients or decorative colours to UI chrome outside the Morning Peach Prism app mark (the `#welcome` miniature desktop wallpaper `--stage-wall` is the sole explicit exception).
+- **Don't** clip `.about__mark`, `.updates__mark`, or `.welcome__mark` with CSS `border-radius` or wrap them in opaque rounded boxes.
+- **Don't** introduce webfonts or external icon packages; rely on native system typography and inline assets.
+- **Don't** fill destructive buttons with solid red; danger uses `--danger` text and subtle `--danger-tint` hover fills.
+- **Don't** claim backend-native geometry distances are universally `"px"` in cross-platform UI copy or documentation.
+- **Don't** allow state changes (warning notes, focus, recording, lock dots) to cause layout jumps.
+

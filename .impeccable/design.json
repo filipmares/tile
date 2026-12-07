@@ -1,302 +1,437 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-08-28T05:00:16Z",
+  "generatedAt": "2026-12-07T23:45:00Z",
   "title": "Design System: Tile",
   "extensions": {
     "colorMeta": {
-      "accent": {
-        "role": "primary",
-        "displayName": "Signal Blue",
-        "canonical": "#2563eb",
-        "darkValue": "#3b82f6",
-        "tonalRamp": [
-          "#0b1d47",
-          "#122c6b",
-          "#193b90",
-          "#1f4cb8",
-          "#2563eb",
-          "#5b8bf2",
-          "#9ab6f7",
-          "#dbe6fd"
-        ]
-      },
-      "ink": {
+      "mac-shell-bg": {
         "role": "neutral",
-        "displayName": "Ink",
-        "canonical": "#1f2937",
-        "darkValue": "#f3f4f6",
-        "tonalRamp": [
-          "#0d1218",
-          "#151c25",
-          "#1f2937",
-          "#374357",
-          "#566076",
-          "#818b9c",
-          "#b6bdc9",
-          "#e7eaef"
-        ]
+        "displayName": "macOS Warm Paper / Obsidian Shell",
+        "canonical": "#e8e7e3",
+        "darkValue": "#0e1014"
       },
-      "ink-dim": {
+      "mac-pane-bg": {
         "role": "neutral",
-        "displayName": "Dim Ink",
-        "canonical": "#667085",
-        "darkValue": "#a8b0bb"
-      },
-      "desk": {
-        "role": "neutral",
-        "displayName": "Desk Grey",
-        "canonical": "#f7f8fa",
-        "darkValue": "#17191c"
-      },
-      "surface": {
-        "role": "neutral",
-        "displayName": "Card White",
+        "displayName": "macOS Specular Inset Pane",
         "canonical": "#ffffff",
-        "darkValue": "#22262b"
+        "darkValue": "#15181e"
       },
-      "surface-sunken": {
+      "mac-ink": {
         "role": "neutral",
-        "displayName": "Sunken Grey",
-        "canonical": "#f1f3f6",
-        "darkValue": "#2b3036"
+        "displayName": "macOS Primary Ink",
+        "canonical": "#181d16",
+        "darkValue": "#f2f4f7"
       },
-      "hairline": {
+      "mac-ink-2": {
         "role": "neutral",
-        "displayName": "Hairline",
-        "canonical": "#dfe3e8",
-        "darkValue": "#3a414a"
+        "displayName": "macOS Secondary Ink",
+        "canonical": "#525750",
+        "darkValue": "#a0a7b4"
+      },
+      "mac-ink-3": {
+        "role": "neutral",
+        "displayName": "macOS Muted Ink",
+        "canonical": "#6c706a",
+        "darkValue": "#878f9c"
+      },
+      "mac-cta-bg": {
+        "role": "primary",
+        "displayName": "macOS Monochrome CTA Fill",
+        "canonical": "#181d16",
+        "darkValue": "#f5f5f4"
+      },
+      "mac-cta-fg": {
+        "role": "primary",
+        "displayName": "macOS Monochrome CTA Ink",
+        "canonical": "#f5f5f4",
+        "darkValue": "#101215"
+      },
+      "mac-accent": {
+        "role": "primary",
+        "displayName": "macOS Native Control Accent",
+        "canonical": "#007aff",
+        "darkValue": "#0a84ff"
+      },
+      "mac-focus": {
+        "role": "primary",
+        "displayName": "macOS Focus Ring",
+        "canonical": "#007aff",
+        "darkValue": "#3898ff"
+      },
+      "win-shell-solid": {
+        "role": "neutral",
+        "displayName": "Windows 11 Mica Shell Base",
+        "canonical": "#f3f3f3",
+        "darkValue": "#202022"
+      },
+      "win-pane-bg": {
+        "role": "neutral",
+        "displayName": "Windows 11 Fluent Settings Card",
+        "canonical": "rgba(255, 255, 255, 0.88)",
+        "darkValue": "rgba(255, 255, 255, 0.052)"
+      },
+      "win-dialog-bg": {
+        "role": "neutral",
+        "displayName": "Windows 11 Opaque Dialog Surface",
+        "canonical": "#ffffff",
+        "darkValue": "#2c2c2e"
+      },
+      "win-ink": {
+        "role": "neutral",
+        "displayName": "Windows 11 Primary Ink",
+        "canonical": "#1a1a1a",
+        "darkValue": "#ffffff"
+      },
+      "win-ink-2": {
+        "role": "neutral",
+        "displayName": "Windows 11 Secondary Ink",
+        "canonical": "#5a5a5a",
+        "darkValue": "#b4b7be"
+      },
+      "win-ink-3": {
+        "role": "neutral",
+        "displayName": "Windows 11 Muted Ink",
+        "canonical": "#6c6c6c",
+        "darkValue": "#92969f"
+      },
+      "win-accent": {
+        "role": "primary",
+        "displayName": "Windows 11 Fluent Accent",
+        "canonical": "#005fb8",
+        "darkValue": "#60cdff"
+      },
+      "win-accent-fg": {
+        "role": "primary",
+        "displayName": "Windows 11 Fluent Accent Ink",
+        "canonical": "#ffffff",
+        "darkValue": "#001a2e"
+      },
+      "emerald": {
+        "role": "tertiary",
+        "displayName": "Active LED Emerald",
+        "canonical": "#0f9f6e",
+        "darkValue": "#34d399"
+      },
+      "amber": {
+        "role": "tertiary",
+        "displayName": "Attention LED Amber",
+        "canonical": "#d97706",
+        "darkValue": "#fbbf24"
+      },
+      "coral": {
+        "role": "tertiary",
+        "displayName": "Error LED Coral",
+        "canonical": "#c42b1c",
+        "darkValue": "#f87171"
       },
       "danger": {
         "role": "tertiary",
-        "displayName": "Fault Red",
+        "displayName": "Destructive Red",
         "canonical": "#b42318",
-        "darkValue": "#f97066"
+        "darkValue": "#f87171"
       },
-      "caution-bg": {
-        "role": "tertiary",
-        "displayName": "Caution Sand",
-        "canonical": "#fff9eb",
-        "darkValue": "#332a16"
+      "prism-peach": {
+        "role": "brand",
+        "displayName": "Morning Peach Prism Start",
+        "canonical": "#ff8a65",
+        "darkValue": "#ff8a65"
       },
-      "caution-border": {
-        "role": "tertiary",
-        "displayName": "Caution Sand Edge",
-        "canonical": "#f1c56b",
-        "darkValue": "#6b5520"
+      "prism-orchid": {
+        "role": "brand",
+        "displayName": "Morning Peach Prism Mid",
+        "canonical": "#e879f9",
+        "darkValue": "#e879f9"
       },
-      "focus": {
-        "role": "primary",
-        "displayName": "Focus Ring Blue",
-        "canonical": "#2563eb",
-        "darkValue": "#60a5fa"
+      "prism-indigo": {
+        "role": "brand",
+        "displayName": "Morning Peach Prism End",
+        "canonical": "#6366f1",
+        "darkValue": "#6366f1"
+      },
+      "prism-warm-glow": {
+        "role": "brand",
+        "displayName": "Prism Top-Left Warm Glow",
+        "canonical": "#fde047",
+        "darkValue": "#fde047"
+      },
+      "prism-cool-caustic": {
+        "role": "brand",
+        "displayName": "Prism Bottom-Right Cool Caustic",
+        "canonical": "#67e8f9",
+        "darkValue": "#67e8f9"
       }
     },
     "typographyMeta": {
-      "display": {
-        "displayName": "Display",
-        "purpose": "The app name on the About card. One per window, at most."
+      "sans-mac": {
+        "displayName": "macOS System UI Sans",
+        "purpose": "Primary interface text on macOS (-apple-system / SF Pro Text)."
       },
-      "headline": {
-        "displayName": "Headline",
-        "purpose": "The welcome window's greeting."
+      "sans-win": {
+        "displayName": "Windows 11 System UI Sans",
+        "purpose": "Primary interface text on Windows 11 (Segoe UI Variable Text)."
       },
-      "title": {
-        "displayName": "Title",
-        "purpose": "Section and panel headings in Settings."
+      "mono-mac": {
+        "displayName": "macOS Tabular Monospace",
+        "purpose": "Numeric wells, version tags, animation readouts, units (pt), and fraction pills on macOS."
       },
-      "body": {
-        "displayName": "Body",
-        "purpose": "The root size; everything not otherwise specified."
+      "mono-win": {
+        "displayName": "Windows 11 Tabular Monospace",
+        "purpose": "Numeric wells, version tags, animation readouts, units (px), and fraction pills on Windows 11."
       },
-      "label": {
-        "displayName": "Label",
-        "purpose": "Descriptions, hints, counts, keycaps and footnotes; tabular figures."
+      "about-name": {
+        "displayName": "About Title",
+        "purpose": "20px app title beside the 56px Morning Peach Prism mark on About."
+      },
+      "updates-title": {
+        "displayName": "Updates Title",
+        "purpose": "18px heading beneath the 48px app mark on Software Update."
+      },
+      "slide-line": {
+        "displayName": "Welcome Instruction",
+        "purpose": "15.5px primary prompt on each Welcome walkthrough slide."
+      },
+      "row-label": {
+        "displayName": "Control Row Label",
+        "purpose": "13px primary chord group names and switch labels in Settings."
+      },
+      "group-label": {
+        "displayName": "Section Group Label",
+        "purpose": "11px (macOS) / 11.5px 600 (Windows) section labels above inset panes."
       }
     },
     "shadows": [
       {
+        "name": "pane-shadow-mac",
+        "value": "inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 0 0 0.5px rgba(40, 20, 60, 0.09), 0 2px 6px -2px rgba(40, 20, 60, 0.07)",
+        "darkValue": "inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 0.5px rgba(255, 255, 255, 0.065), 0 2px 10px -3px rgba(0, 0, 0, 0.52)",
+        "purpose": "Specular top highlight, 0.5px rim, and subtle grounded contact shadow on macOS inset panes."
+      },
+      {
+        "name": "pane-shadow-win",
+        "value": "inset 0 -1px 0 rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.058)",
+        "darkValue": "inset 0 1px 0 rgba(255, 255, 255, 0.075), 0 0 0 1px rgba(255, 255, 255, 0.055)",
+        "purpose": "Fluent 2 card bevel and crisp 1px perimeter stroke on Windows 11 Settings cards."
+      },
+      {
+        "name": "recessed-inset",
+        "value": "inset 0 1px 1.5px rgba(24, 29, 22, 0.075)",
+        "darkValue": "inset 0 1px 1.5px rgba(0, 0, 0, 0.32)",
+        "purpose": "Subtle inner recess for macOS modifier tracks, size-pill rails, and numeric spacing wells."
+      },
+      {
+        "name": "pill-shadow",
+        "value": "inset 0 1px 0 rgba(255, 255, 255, 1), 0 1px 2px rgba(24, 29, 22, 0.12), 0 0 0 0.5px rgba(24, 29, 22, 0.09)",
+        "darkValue": "inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 3px rgba(0, 0, 0, 0.38), 0 0 0 0.5px rgba(255, 255, 255, 0.08)",
+        "purpose": "Tactile lift on active macOS keycaps, size pills, and Welcome slide keys."
+      },
+      {
         "name": "stage-window-floating",
-        "value": "0 7px 14px -6px rgb(0 0 0 / 55%)",
-        "purpose": "Inside the welcome stage only: the miniature window before Tile has placed it. Encodes state, not elevation. Black, never `--text`, or dark mode turns it into a white halo."
+        "value": "0 8px 18px -6px rgba(0, 0, 0, 0.42)",
+        "purpose": "Inside the Welcome stage: frosted miniature window before Tile snaps it."
       },
       {
         "name": "stage-window-snapped",
-        "value": "0 2px 4px -2px rgb(0 0 0 / 40%)",
-        "purpose": "Inside the welcome stage only: the same window once snapped flush to an edge."
+        "value": "0 3px 8px -3px rgba(0, 0, 0, 0.30)",
+        "purpose": "Inside the Welcome stage: tightened contact shadow once snapped flush to an edge."
       },
       {
-        "name": "recording-ring",
-        "value": "0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent)",
-        "purpose": "A shortcut row awaiting a keypress. A state indicator, exempt from the Flat Rule."
+        "name": "dialog-shadow",
+        "value": "inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 0 0 0.5px rgba(40, 20, 60, 0.09), 0 2px 6px -2px rgba(40, 20, 60, 0.07), 0 20px 44px -14px rgba(0, 0, 0, 0.35)",
+        "darkValue": "inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 0.5px rgba(255, 255, 255, 0.065), 0 2px 10px -3px rgba(0, 0, 0, 0.52), 0 20px 44px -14px rgba(0, 0, 0, 0.35)",
+        "purpose": "Modal confirmation dialog floating above the 4px blurred backdrop."
       }
     ],
     "motion": [
       {
         "name": "ease-settle",
         "value": "cubic-bezier(0.22, 1, 0.36, 1)",
-        "purpose": "Exponential ease-out for the stage pane's travel (420ms) and the step check (320ms)."
+        "purpose": "Exponential ease-out for Welcome stage pane/ghost travel (420ms), deck sliding (360ms), progress pill expansion (200ms), and switch thumb travel (160ms)."
       },
       {
-        "name": "ease-state",
-        "value": "ease-out",
-        "purpose": "Colour and border state changes: 120ms on controls, 220ms on walkthrough rows."
+        "name": "ease-control",
+        "value": "140ms ease",
+        "purpose": "Tactile state changes on buttons, keycaps, size pills, and switches (220ms ease-out on Welcome slide keys)."
       },
       {
         "name": "card-entrance",
-        "value": "240ms ease-out both (opacity + 6px rise)",
-        "purpose": "The single entrance animation, used once per centred card window."
+        "value": "220ms ease-out both (opacity + 5px rise)",
+        "purpose": "Single entrance animation used on centered card screens (.about, .updates, .welcome)."
+      },
+      {
+        "name": "pane-refuse",
+        "value": "340ms ease-in-out",
+        "purpose": "Horizontal shake on the Welcome stage pane when the user presses a non-matching shortcut."
+      },
+      {
+        "name": "led-pulse",
+        "value": "1.5s ease-in-out infinite",
+        "purpose": "Subtle opacity pulse on .led--pulse during active checks or downloads."
       }
     ],
     "breakpoints": [
       {
         "name": "narrow",
-        "value": "560px",
-        "purpose": "Below this the Settings field rows stop being two columns and stack."
+        "value": "460px",
+        "purpose": "Below 460px, .chord-row and .sheet-row wrap cleanly and .slider-wrap expands to full width."
       }
     ]
   },
   "components": [
     {
-      "name": "Secondary Button",
+      "name": "Inset Pane (macOS)",
+      "kind": "card",
+      "refersTo": "inset-pane-mac",
+      "description": "12px specular inset Settings container on macOS (white Light / obsidian Dark).",
+      "html": "<section class=\"ds-pane-mac\"><div class=\"ds-pane__row\"><span>Move &amp; size</span></div></section>",
+      "css": ".ds-pane-mac { padding: 9px 12px; background: #ffffff; border-radius: 12px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 0 0 0.5px rgba(40, 20, 60, 0.09), 0 2px 6px -2px rgba(40, 20, 60, 0.07); color: #181d16; font: inherit; } @media (prefers-color-scheme: dark) { .ds-pane-mac { background: #15181e; color: #f2f4f7; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 0.5px rgba(255, 255, 255, 0.065), 0 2px 10px -3px rgba(0, 0, 0, 0.52); } }"
+    },
+    {
+      "name": "Inset Pane (Windows 11)",
+      "kind": "card",
+      "refersTo": "inset-pane-win",
+      "description": "6px translucent Fluent 2 Settings card on Windows 11 with crisp 1px perimeter bevel.",
+      "html": "<section class=\"ds-pane-win\"><div class=\"ds-pane__row\"><span>Move &amp; size</span></div></section>",
+      "css": ".ds-pane-win { padding: 9px 12px; background: rgba(255, 255, 255, 0.88); border-radius: 6px; box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.058); color: #1a1a1a; font: inherit; } @media (prefers-color-scheme: dark) { .ds-pane-win { background: rgba(255, 255, 255, 0.052); color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.075), 0 0 0 1px rgba(255, 255, 255, 0.055); } }"
+    },
+    {
+      "name": "Primary Button (macOS)",
       "kind": "button",
-      "refersTo": "button",
-      "description": "The default button: every action that is not the window's exit or a destructive one.",
-      "html": "<button class=\"ds-btn\">Show welcome guide</button>",
-      "css": ".ds-btn { padding: 8px 14px; font: inherit; color: #1f2937; background: #f1f3f6; border: 1px solid #dfe3e8; border-radius: 6px; cursor: pointer; } .ds-btn:hover { background: #dfe3e8; } .ds-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }"
+      "refersTo": "button-primary-mac",
+      "description": "High-contrast monochrome pill CTA on macOS (#181d16 Light / #f5f5f4 Dark).",
+      "html": "<button class=\"ds-btn-mac\">Start using Tile</button>",
+      "css": ".ds-btn-mac { padding: 6px 14px; font: inherit; font-size: 12.5px; font-weight: 560; color: #f5f5f4; background: #181d16; border: 1px solid transparent; border-radius: 999px; cursor: pointer; } .ds-btn-mac:hover { background: #2c3329; } .ds-btn-mac:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; } @media (prefers-color-scheme: dark) { .ds-btn-mac { color: #101215; background: #f5f5f4; } .ds-btn-mac:hover { background: #ffffff; } .ds-btn-mac:focus-visible { outline-color: #3898ff; } }"
     },
     {
-      "name": "Primary Button",
+      "name": "Primary Button (Windows 11)",
       "kind": "button",
-      "refersTo": "button-primary",
-      "description": "One per window, at the point of exit. Brightens on hover rather than changing hue.",
-      "html": "<button class=\"ds-btn-primary\">Start using Tile</button>",
-      "css": ".ds-btn-primary { padding: 8px 14px; font: inherit; color: #ffffff; background: #2563eb; border: 1px solid transparent; border-radius: 6px; cursor: pointer; } .ds-btn-primary:hover { filter: brightness(1.05); } .ds-btn-primary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }"
+      "refersTo": "button-primary-win",
+      "description": "4px Fluent 2 accent primary button on Windows 11 (#005fb8 Light / #60cdff Dark).",
+      "html": "<button class=\"ds-btn-win\">Start using Tile</button>",
+      "css": ".ds-btn-win { padding: 5.5px 12px; font: inherit; font-size: 12px; font-weight: 600; color: #ffffff; background: #005fb8; border: 1px solid rgba(0, 0, 0, 0.08); border-bottom-color: rgba(0, 0, 0, 0.35); border-radius: 4px; cursor: pointer; } .ds-btn-win:hover { background: #0055a5; } .ds-btn-win:focus-visible { outline: 2px solid #005fb8; outline-offset: 2px; } @media (prefers-color-scheme: dark) { .ds-btn-win { color: #001a2e; background: #60cdff; } .ds-btn-win:hover { background: #7ad5ff; } .ds-btn-win:focus-visible { outline-color: #60cdff; } }"
     },
     {
-      "name": "Shortcut Row",
+      "name": "Tactile Keycap Toggle (macOS)",
       "kind": "custom",
-      "refersTo": "binding-key",
-      "description": "The unit Settings is made of: action name, the bound chord as a keycap button, and a clear button. Geometry never changes between states.",
-      "html": "<div class=\"ds-binding\"><span class=\"ds-binding__label\">Left half</span><span class=\"ds-binding__controls\"><button class=\"ds-binding__key\">^\\u2325Left</button><button class=\"ds-binding__clear\" aria-label=\"Clear\">\\u00d7</button></span></div>",
-      "css": ".ds-binding { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 12px 14px; background: #ffffff; border: 1px solid #dfe3e8; border-radius: 10px; color: #1f2937; font: inherit; } .ds-binding__label { font-weight: 500; } .ds-binding__controls { display: flex; align-items: center; gap: 6px; } .ds-binding__key { min-width: 126px; padding: 6px 10px; font: inherit; font-variant-numeric: tabular-nums; text-align: center; color: #1f2937; background: #f1f3f6; border: 1px solid #dfe3e8; border-radius: 6px; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; } .ds-binding__key:hover { background: #dfe3e8; } .ds-binding__key:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; } .ds-binding__clear { padding: 4px 8px; font: inherit; line-height: 1; color: #667085; background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; } .ds-binding__clear:hover { color: #b42318; background: #f1f3f6; }"
+      "refersTo": "keycap-toggle-mac",
+      "description": "Inline modifier keycap inside a macOS recessed track; the last active modifier displays a 3.5px lock dot.",
+      "html": "<div class=\"ds-mod-mac\"><button class=\"ds-cap-mac\" aria-pressed=\"true\">^<span class=\"ds-lock\"></span></button><button class=\"ds-cap-mac\" aria-pressed=\"true\">&#8997;</button><button class=\"ds-cap-mac\" aria-pressed=\"false\">&#8679;</button><button class=\"ds-cap-mac\" aria-pressed=\"false\">&#8984;</button></div>",
+      "css": ".ds-mod-mac { display: inline-flex; align-items: center; gap: 2px; padding: 2.5px; border-radius: 9px; background: rgba(24, 29, 22, 0.055); box-shadow: inset 0 1px 1.5px rgba(24, 29, 22, 0.075); } .ds-cap-mac { position: relative; min-width: 28px; height: 25px; padding: 0 6px; border: 1px solid transparent; border-radius: 6.5px; background: transparent; color: #6c706a; font: inherit; font-size: 12.5px; font-weight: 550; } .ds-cap-mac[aria-pressed=\"true\"] { background: #ffffff; color: #181d16; box-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgba(24, 29, 22, 0.12), 0 0 0 0.5px rgba(24, 29, 22, 0.09); } .ds-lock { position: absolute; top: 3px; right: 3px; width: 3.5px; height: 3.5px; border-radius: 999px; background: #6c706a; } @media (prefers-color-scheme: dark) { .ds-mod-mac { background: rgba(255, 255, 255, 0.055); box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.32); } .ds-cap-mac { color: #878f9c; } .ds-cap-mac[aria-pressed=\"true\"] { background: rgba(255, 255, 255, 0.155); color: #f2f4f7; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 3px rgba(0, 0, 0, 0.38), 0 0 0 0.5px rgba(255, 255, 255, 0.08); } .ds-lock { background: #878f9c; } }"
     },
     {
-      "name": "Recording Keycap",
+      "name": "Tactile Keycap Toggle (Windows 11)",
       "kind": "custom",
-      "refersTo": "binding-key-recording",
-      "description": "A shortcut row awaiting a keypress. The only place a ring appears outside focus.",
-      "html": "<button class=\"ds-key-recording\">Press keys\\u2026</button>",
-      "css": ".ds-key-recording { min-width: 126px; padding: 6px 10px; font: inherit; text-align: center; color: #2563eb; background: #f1f3f6; border: 1px solid #2563eb; border-radius: 6px; box-shadow: 0 0 0 2px color-mix(in srgb, #2563eb 30%, transparent); cursor: pointer; }"
+      "refersTo": "keycap-toggle-win",
+      "description": "4px sculpted Fluent 2 keycap inside a recessed track, with a 2px bottom Fluent accent bar on active modifiers.",
+      "html": "<div class=\"ds-mod-win\"><button class=\"ds-cap-win\" aria-pressed=\"false\">Ctrl</button><button class=\"ds-cap-win\" aria-pressed=\"false\">Alt</button><button class=\"ds-cap-win\" aria-pressed=\"false\">Shift</button><button class=\"ds-cap-win\" aria-pressed=\"true\">Win<span class=\"ds-lock-win\"></span></button></div>",
+      "css": ".ds-mod-win { display: inline-flex; align-items: center; gap: 3px; padding: 2px; border-radius: 5px; background: rgba(0, 0, 0, 0.048); border: 1px solid rgba(0, 0, 0, 0.06); } .ds-cap-win { position: relative; min-width: 34px; height: 24px; padding: 0 7px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #6c6c6c; font: inherit; font-size: 11px; font-weight: 550; } .ds-cap-win[aria-pressed=\"true\"] { background: rgba(255, 255, 255, 0.92); color: #1a1a1a; border-color: rgba(0, 0, 0, 0.075); border-bottom-color: rgba(0, 0, 0, 0.18); } .ds-cap-win[aria-pressed=\"true\"]::after { content: \"\"; position: absolute; left: 7px; right: 7px; bottom: 2px; height: 2px; border-radius: 2px; background: #005fb8; } .ds-lock-win { position: absolute; top: 3px; right: 3px; width: 3.5px; height: 3.5px; border-radius: 999px; background: #6c6c6c; } @media (prefers-color-scheme: dark) { .ds-mod-win { background: rgba(0, 0, 0, 0.24); border-color: rgba(255, 255, 255, 0.06); } .ds-cap-win { color: #92969f; } .ds-cap-win[aria-pressed=\"true\"] { background: rgba(255, 255, 255, 0.068); color: #ffffff; border-color: rgba(255, 255, 255, 0.085); border-bottom-color: rgba(255, 255, 255, 0.12); } .ds-cap-win[aria-pressed=\"true\"]::after { background: #60cdff; } .ds-lock-win { background: #92969f; } }"
     },
     {
-      "name": "Select Field",
+      "name": "Native Toggle Switch (macOS)",
       "kind": "input",
-      "refersTo": "panel",
-      "description": "A settings row: a fixed label column and a flexible control, stacking below 560px.",
-      "html": "<label class=\"ds-field\"><span class=\"ds-field__label\">On repeat</span><span class=\"ds-field__control\"><select class=\"ds-select\"><option>Cycle sizes</option><option>Do nothing</option></select></span></label>",
-      "css": ".ds-field { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 6px 0; color: #1f2937; font: inherit; } .ds-field__label { min-width: 170px; font-weight: 500; } .ds-field__control { display: flex; align-items: center; gap: 10px; flex: 1; } .ds-select { min-width: 190px; padding: 7px 30px 7px 9px; font: inherit; color: #1f2937; background: #ffffff; border: 1px solid #dfe3e8; border-radius: 6px; } .ds-select:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }"
+      "refersTo": "toggle-switch-mac",
+      "description": "32x18 native checkbox styled as a calm macOS switch, reverting to system checkbox rendering under forced-colors: active.",
+      "html": "<label class=\"ds-check-mac\"><input type=\"checkbox\" role=\"switch\" class=\"ds-sw-mac\" checked /><span>Cycle window widths</span></label>",
+      "css": ".ds-check-mac { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 500; color: #181d16; } .ds-sw-mac { appearance: none; position: relative; width: 32px; height: 18px; border-radius: 999px; background: rgba(24, 29, 22, 0.48); cursor: pointer; } .ds-sw-mac::after { content: \"\"; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 999px; background: #ffffff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28); } .ds-sw-mac:checked { background: #007aff; } .ds-sw-mac:checked::after { transform: translateX(14px); } @media (prefers-color-scheme: dark) { .ds-check-mac { color: #f2f4f7; } .ds-sw-mac { background: rgba(255, 255, 255, 0.3); } .ds-sw-mac:checked { background: #0a84ff; } } @media (forced-colors: active) { .ds-sw-mac { appearance: auto; width: 16px; height: 16px; background: transparent; border: none; } .ds-sw-mac::after { display: none; } }"
     },
     {
-      "name": "Panel",
-      "kind": "card",
-      "refersTo": "panel",
-      "description": "The flat container everything in Settings sits in. Tone plus hairline, never a shadow.",
-      "html": "<section class=\"ds-panel\"><h2 class=\"ds-panel__title\">Accessibility permission</h2><p class=\"ds-panel__body\">Tile needs permission to move other applications' windows.</p></section>",
-      "css": ".ds-panel { padding: 16px 18px; background: #ffffff; border: 1px solid #dfe3e8; border-radius: 10px; color: #1f2937; font: inherit; } .ds-panel__title { margin: 0; font-size: 16px; line-height: 1.3; letter-spacing: -0.01em; } .ds-panel__body { margin: 8px 0 0; color: #667085; font-size: 13px; line-height: 1.45; }"
+      "name": "Native Toggle Switch (Windows 11)",
+      "kind": "input",
+      "refersTo": "toggle-switch-win",
+      "description": "38x19 authentic WinUI 3 ToggleSwitch (hollow outline OFF, Fluent accent ON), reverting to native checkbox under forced-colors: active.",
+      "html": "<label class=\"ds-check-win\"><input type=\"checkbox\" role=\"switch\" class=\"ds-sw-win\" checked /><span>Cycle window widths</span></label>",
+      "css": ".ds-check-win { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 500; color: #1a1a1a; } .ds-sw-win { appearance: none; position: relative; width: 38px; height: 19px; border-radius: 999px; background: transparent; border: 1px solid rgba(0, 0, 0, 0.48); cursor: pointer; } .ds-sw-win::after { content: \"\"; position: absolute; top: 3px; left: 3px; width: 11px; height: 11px; border-radius: 999px; background: rgba(0, 0, 0, 0.48); } .ds-sw-win:checked { background: #005fb8; border-color: #005fb8; } .ds-sw-win:checked::after { background: #ffffff; transform: translateX(19px); } @media (prefers-color-scheme: dark) { .ds-check-win { color: #ffffff; } .ds-sw-win { border-color: rgba(255, 255, 255, 0.54); } .ds-sw-win::after { background: rgba(255, 255, 255, 0.54); } .ds-sw-win:checked { background: #60cdff; border-color: #60cdff; } .ds-sw-win:checked::after { background: #001a2e; } } @media (forced-colors: active) { .ds-sw-win { appearance: auto; width: 16px; height: 16px; background: transparent; border: none; } .ds-sw-win::after { display: none; } }"
     },
     {
-      "name": "Warning Panel",
-      "kind": "card",
-      "refersTo": "panel-warning",
-      "description": "Sand fill and edge. Means 'this needs your attention', never 'this is important'.",
-      "html": "<section class=\"ds-panel-warning\">No window open to move \\u2014 so that was a preview.</section>",
-      "css": ".ds-panel-warning { padding: 16px 18px; background: #fff9eb; border: 1px solid #f1c56b; border-radius: 10px; color: #1f2937; font-size: 13px; line-height: 1.45; }"
-    },
-    {
-      "name": "Shortcut Slide",
+      "name": "Morning Peach Prism Jewel Mark",
       "kind": "custom",
-      "refersTo": "slide-key",
-      "description": "One card of the welcome deck, shown proved. Large keycaps, one short line, nothing else. The keyboard is the only way forward: the keycaps fill with accent when the backend reports that the shortcut really moved a window.",
-      "html": "<div class=\"ds-slide\" data-state=\"done\"><p class=\"ds-slide__keys\"><kbd class=\"ds-slide__key\">^⌥Left</kbd><span class=\"ds-slide__or\">or</span><kbd class=\"ds-slide__key\">^⌥Right</kbd></p><p class=\"ds-slide__line\">Snap the window to one side.</p></div>",
-      "css": ".ds-slide { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 132px; text-align: center; color: #1f2937; font: inherit; } .ds-slide__keys { display: flex; align-items: center; gap: 8px; margin: 0; } .ds-slide__key { padding: 7px 13px; background: #f1f3f6; border: 1px solid #dfe3e8; border-radius: 6px; color: #1f2937; font-family: inherit; font-size: 15px; font-weight: 550; white-space: nowrap; transition: background-color 220ms ease-out, border-color 220ms ease-out, color 220ms ease-out; } .ds-slide[data-state=\"done\"] .ds-slide__key { background: #2563eb; border-color: #2563eb; color: #ffffff; } .ds-slide__or { color: #667085; font-size: 12px; } .ds-slide__line { margin: 0; font-size: 14px; font-weight: 550; }"
+      "refersTo": "jewel-mark-about",
+      "description": "Single chromatic focal point rendered directly on <img> at 56px (.about__mark), 48px (.updates__mark), or 28px (.welcome__mark) without CSS border-radius clipping, floating on alpha-conforming warm-violet filter drop-shadows.",
+      "html": "<img class=\"ds-mark\" src=\"./icon.png\" alt=\"\" width=\"56\" height=\"56\" />",
+      "css": ".ds-mark { display: block; flex: 0 0 auto; width: 56px; height: 56px; filter: drop-shadow(0 8px 18px rgba(154, 62, 178, 0.28)) drop-shadow(0 3px 6px rgba(58, 16, 102, 0.16)); } @media (prefers-color-scheme: dark) { .ds-mark { filter: drop-shadow(0 10px 22px rgba(210, 92, 212, 0.30)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.52)); } }"
     },
     {
-      "name": "Desk Stage",
+      "name": "Semantic Status LED",
       "kind": "custom",
-      "refersTo": "card",
-      "description": "A miniature of the user's desk: a 16:10 display with its menu-bar strip, the Tile dot, a snapped window, and a dashed outline showing where the next press will put it. The pane is a mirror of what really happened; the outline is a promise about what comes next.",
-      "html": "<div class=\"ds-stage\"><div class=\"ds-stage__screen\"><span class=\"ds-stage__ghost\"></span><span class=\"ds-stage__pane\"><span class=\"ds-stage__pane-bar\"></span></span></div></div>",
-      "css": ".ds-stage { display: flex; justify-content: center; height: 132px; } .ds-stage__screen { position: relative; height: 100%; aspect-ratio: 16 / 10; background: #f1f3f6; border: 1px solid #dfe3e8; border-radius: 7px; overflow: hidden; } .ds-stage__screen::before { content: \"\"; position: absolute; inset-inline: 0; top: 0; height: 10%; background: color-mix(in srgb, #1f2937 12%, transparent); border-bottom: 1px solid #dfe3e8; } .ds-stage__screen::after { content: \"\"; position: absolute; top: 4%; right: 6px; width: 4px; height: 4px; border-radius: 50%; background: #2563eb; } .ds-stage__pane { position: absolute; left: 0; top: 10%; width: 50%; height: 90%; background: color-mix(in srgb, #2563eb 20%, #ffffff); border: 1px solid color-mix(in srgb, #2563eb 45%, #dfe3e8); border-radius: 5px; box-shadow: 0 2px 4px -2px rgb(0 0 0 / 40%); overflow: hidden; } .ds-stage__pane-bar { display: block; height: 7px; background: color-mix(in srgb, #2563eb 42%, #ffffff); border-bottom: 1px solid color-mix(in srgb, #2563eb 35%, #dfe3e8); } .ds-stage__ghost { position: absolute; left: 50%; top: 10%; width: 50%; height: 90%; border: 1px dashed color-mix(in srgb, #667085 55%, transparent); border-radius: 5px; }"
+      "refersTo": "inset-pane-mac",
+      "description": "6px status dot with color-mix halo reporting live state (emerald active, amber attention, coral error, accent busy with optional pulse, muted idle).",
+      "html": "<span class=\"ds-chip\"><span class=\"ds-led\"></span><span>8 chords active</span></span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #525750; font-variant-numeric: tabular-nums; } .ds-led { width: 6px; height: 6px; border-radius: 999px; background: #0f9f6e; box-shadow: 0 0 0 2.5px color-mix(in srgb, #0f9f6e 20%, transparent); } @media (prefers-color-scheme: dark) { .ds-chip { color: #a0a7b4; } .ds-led { background: #34d399; box-shadow: 0 0 0 2.5px color-mix(in srgb, #34d399 20%, transparent); } }"
     },
     {
-      "name": "Progress Dots",
+      "name": "Spacing Wells",
+      "kind": "input",
+      "refersTo": "inset-pane-mac",
+      "description": "Between-window gap numeric input with platform-native unit (pt on macOS, px on Windows) paired beside a joined T/B/L/R edge-gap pill.",
+      "html": "<span class=\"ds-well\"><input type=\"number\" class=\"ds-well__num\" value=\"8\" /><span class=\"ds-well__unit\">pt</span></span>",
+      "css": ".ds-well { display: inline-flex; align-items: center; border-radius: 8px; background: rgba(24, 29, 22, 0.055); box-shadow: inset 0 1px 1.5px rgba(24, 29, 22, 0.075); color: #181d16; } .ds-well__num { width: 38px; height: 26px; padding: 0 4px 0 6px; border: 0; background: transparent; font-family: ui-monospace, monospace; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; color: inherit; } .ds-well__unit { padding: 0 8px 0 2px; font-family: ui-monospace, monospace; font-size: 10.5px; color: #6c706a; } @media (prefers-color-scheme: dark) { .ds-well { background: rgba(255, 255, 255, 0.055); box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.32); color: #f2f4f7; } .ds-well__unit { color: #878f9c; } }"
+    },
+    {
+      "name": "Guided Desk Stage",
       "kind": "custom",
-      "refersTo": "slide-key",
-      "description": "The welcome deck's rail: one dot per shortcut, stretched to a pill on the slide the user is on, dimmed accent once proved. An indicator, never a control — the deck only advances on a real keypress.",
-      "html": "<div class=\"ds-dots\"><span class=\"ds-dots__dot\" data-state=\"done\"></span><span class=\"ds-dots__dot\" data-state=\"at\"></span><span class=\"ds-dots__dot\"></span></div>",
-      "css": ".ds-dots { display: flex; align-items: center; gap: 6px; } .ds-dots__dot { width: 6px; height: 6px; border-radius: 3px; background: color-mix(in srgb, #667085 35%, transparent); transition: background-color 220ms ease-out; } .ds-dots__dot[data-state=\"at\"] { width: 16px; background: #2563eb; } .ds-dots__dot[data-state=\"done\"] { background: color-mix(in srgb, #2563eb 45%, transparent); }"
+      "refersTo": "inset-pane-mac",
+      "description": "Live miniature of up to three real displays (16:10) with platform-accurate menu bar or bottom taskbar, emerald status pip, frosted moving window pane, and dashed snap-target preview over the --stage-wall desktop wallpaper.",
+      "html": "<div class=\"ds-stage\"><div class=\"ds-stage__screen\"><span class=\"ds-stage__ghost\"></span><span class=\"ds-stage__pane\"><span class=\"ds-stage__bar\"></span></span></div></div>",
+      "css": ".ds-stage { display: flex; justify-content: center; height: 138px; } .ds-stage__screen { position: relative; height: 100%; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: radial-gradient(circle at 22% 18%, rgba(99, 102, 241, 0.24), transparent 56%), radial-gradient(circle at 80% 82%, rgba(56, 189, 248, 0.20), transparent 56%), linear-gradient(135deg, #dfe4ef 0%, #e7e5e0 100%); box-shadow: inset 0 0 0 1px rgba(24, 29, 22, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.22); } .ds-stage__pane { position: absolute; left: 0; top: 11%; width: 50%; height: 89%; border-radius: 6px; background: rgba(255, 255, 255, 0.78); border: 1px solid rgba(24, 29, 22, 0.14); box-shadow: 0 3px 8px -3px rgba(0, 0, 0, 0.30); } .ds-stage__bar { display: block; height: 7px; border-bottom: 1px solid rgba(24, 29, 22, 0.14); } .ds-stage__ghost { position: absolute; left: 50%; top: 11%; width: 50%; height: 89%; border: 1.5px dashed rgba(24, 29, 22, 0.36); border-radius: 6px; } @media (prefers-color-scheme: dark) { .ds-stage__screen { background: radial-gradient(circle at 22% 18%, rgba(99, 102, 241, 0.30), transparent 56%), radial-gradient(circle at 80% 82%, rgba(56, 189, 248, 0.22), transparent 56%), linear-gradient(135deg, #10131a 0%, #171b24 100%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.22); } .ds-stage__pane { background: rgba(255, 255, 255, 0.11); border-color: rgba(255, 255, 255, 0.18); } .ds-stage__bar { border-bottom-color: rgba(255, 255, 255, 0.18); } .ds-stage__ghost { border-color: rgba(255, 255, 255, 0.52); } }"
     }
   ],
   "narrative": {
-    "northStar": "The Quiet Utility",
-    "overview": "Tile's job is to move windows, and its interface's job is to be forgotten. Every surface is built from the host operating system's own vocabulary — the system UI font, a neutral desk-grey page, white cards, hairline borders, one blue accent — so that Settings feels like a preference pane rather than a website that happens to live in a window. Nothing here competes with the user's actual work; the windows on screen are the content, and Tile is the hand that moves them.\n\nThe system is deliberately narrow. One accent colour, one radius family, one font stack, four type steps, and a single strip of authored motion. That restraint is not minimalism as a style — it is what lets a tray utility open a window for eight seconds and close it again without leaving an impression. Where the UI does become expressive, it earns it by being literal: the welcome screen's miniature desk is not an illustration, it is a live mirror of where the real window went.\n\nDensity follows the task. Settings is a long, scannable list of shortcut rows where scanability outranks air; the About and Welcome cards are small, centred compositions with generous padding, because there is only one thing to read. Both derive from the same tokens.",
+    "northStar": "Calm Monochrome Chrome, One Prism Jewel",
+    "overview": "Tile's job is to place windows with zero friction, and its interface's job is to feel like a tactile hardware instrument native to the operating system it runs on. Chrome stays intentionally monochrome and quiet — warm paper and specular white inset panes on macOS Light, deep obsidian on macOS Dark, Mica-tinted surfaces and crisp beveled Fluent 2 controls on Windows 11 — so every window opens cleanly, scans in a glance, and gets out of the way.\n\nAll brand chromaticity lives in a single focal point: the Morning Peach Prism app icon (Porcelain + Ghost, Classic 1/2 + 1/4 + 1/4 continuous superellipse). Everywhere else, colour is strictly functional: native OS accents for active controls and focus rings, plus 6px semantic LED dots for live state. The UI adapts automatically via html[data-os=\"mac\"] / html[data-os=\"win\"] and prefers-color-scheme with no manual theme toggle.\n\nGeometry and feedback are honest. Spacing units display points (pt) on macOS and physical pixels (px) on Windows to match backend-native coordinates, tabular monospace prevents live numbers from jittering, and the Welcome stage mirrors actual monitor layouts and real window placement.",
     "keyCharacteristics": [
-      "System-native by default — the OS font stack, no webfonts, no brand type.",
-      "One accent (#2563eb), used only to mean active, focused, or done.",
-      "Fully flat: tonal layering and 1px hairlines carry every boundary.",
-      "Automatic light and dark via prefers-color-scheme — no manual theme switch.",
-      "Motion is rare, monotonic, and always inside prefers-reduced-motion: no-preference."
+      "Dual-platform native craft via data-os=\"mac\" (specular inset panes, frosted glass caps, pill buttons) and data-os=\"win\" (Fluent 2 Mica gradients, 6px cards, 4px sculpted controls, WinUI 3 hollow-OFF ToggleSwitches).",
+      "Single-jewel brand discipline: Morning Peach Prism carries all brand colour, rendered directly on <img> without CSS corner clipping and grounded by alpha-conforming warm-violet drop shadows.",
+      "System-native typography (SF Pro / Segoe UI Variable + tabular monospace) with zero bundled webfonts.",
+      "Platform-accurate geometry units: points (pt) on macOS and physical pixels (px) on Windows.",
+      "6px semantic LED dots (emerald, amber, coral, accent, muted) with subtle halos for live state.",
+      "All transitions and animations live inside @media (prefers-reduced-motion: no-preference)."
     ],
     "rules": [
       {
-        "name": "The One Blue Rule",
-        "body": "Blue means this is live: focused, recording, active, done. If an element is not in one of those states, it is grey. A blue that means \"important\" or \"on brand\" is a bug.",
+        "name": "The Single-Jewel Rule",
+        "body": "The Morning Peach Prism app mark is the only multi-colour object in UI chrome. Chrome stays calm and monochrome; accents stay native; semantic tints appear only on quiet status strips and 6px LEDs. The sole intentional exception is --stage-wall inside #welcome's miniature desktop wallpaper preview.",
         "section": "colors"
       },
       {
-        "name": "The Three Tones Rule",
-        "body": "Depth is exactly three greys deep — desk, card, sunken — plus a hairline. A fourth tone means the layout, not the palette, needs fixing.",
+        "name": "The Platform CTA Rule",
+        "body": "On macOS, primary buttons use high-contrast monochrome ink (--cta-bg) while --accent is reserved for live controls. On Windows 11, primary buttons use Fluent accent (#005fb8 Light / #60cdff Dark) to match native WinUI 3 controls.",
         "section": "colors"
       },
       {
-        "name": "The Semantic Pair Rule",
-        "body": "Red and sand are reserved: red states a problem, sand asks for attention. Neither is available for emphasis.",
+        "name": "The Semantic LED Rule",
+        "body": "Live state uses 6px circular LED dots with subtle color-mix halos (emerald = active, amber = attention/update, coral = error, accent = busy, muted = idle) instead of noisy badges.",
         "section": "colors"
       },
       {
         "name": "The System Face Rule",
-        "body": "No webfont, ever. Tile inherits the OS UI font so an update to the OS updates Tile.",
+        "body": "Never ship a custom webfont. Tile speaks with the operating system's native sans and monospace faces.",
         "section": "typography"
       },
       {
-        "name": "The Tabular Numbers Rule",
-        "body": "Anything that changes in place while the user watches — a step count, a version, a millisecond value, a shortcut — uses font-variant-numeric: tabular-nums so it cannot twitch.",
+        "name": "The Tabular Figures Rule",
+        "body": "Every live numeric readout, gap well, millisecond value, version tag, and keycap uses font-variant-numeric: tabular-nums so layout geometry never twitches.",
         "section": "typography"
       },
       {
-        "name": "The Flat Rule",
-        "body": "Surfaces do not cast shadows. If two things need separating, change the tone or draw a hairline. A shadow is only permitted when it carries information a tone cannot.",
-        "section": "elevation"
+        "name": "The Platform Coordinate Unit Rule",
+        "body": "Tile geometry uses points (pt) on macOS and physical pixels (px) on Windows. UI labels and documentation must reflect platform-native units and never claim backend distances are universally \"px\".",
+        "section": "typography"
       }
     ],
     "dos": [
-      "Do build from the four CSS custom properties that already exist (--surface, --surface-2, --border, --text) before introducing a value.",
-      "Do separate surfaces with a tone change plus a 1px hairline.",
-      "Do reserve the accent for live states: focus, recording, active, done.",
-      "Do use :focus-visible with the 2px accent outline for every interactive element — the app is keyboard-first and the ring is the product.",
-      "Do put every transition and animation inside @media (prefers-reduced-motion: no-preference), and keep easing monotonic (cubic-bezier(0.22, 1, 0.36, 1) or a plain ease-out).",
-      "Do give anything that updates in place tabular figures.",
-      "Do keep both light and dark correct in the same edit; the dark palette is a prefers-color-scheme block a few lines above, not a later task."
+      "Do author every surface, ink, border, and accent from the existing CSS custom properties in apps/tile/ui/src/styles.css, keeping data-os=\"mac\", data-os=\"win\", Light, and Dark in sync within the same edit.",
+      "Do render the Morning Peach Prism icon directly on <img> (.about__mark, .updates__mark, .welcome__mark) without CSS border-radius clipping or outer bezel wrappers, using filter: var(--jewel-shadow) / var(--jewel-shadow-sm).",
+      "Do express backend-native spacing distances using platform-accurate units (pt on macOS, px on Windows).",
+      "Do keep every transition and keyframe animation inside @media (prefers-reduced-motion: no-preference).",
+      "Do use font-variant-numeric: tabular-nums on every live numeric readout, version tag, and keycap.",
+      "Do preserve :focus-visible focus rings and @media (forced-colors: active) legibility across all controls."
     ],
     "donts": [
-      "Don't add a box-shadow or drop-shadow to a UI surface. The two shadows in the codebase encode window state inside the stage; that is the whole budget.",
-      "Don't introduce a webfont, an icon font, or an icon package. Icons are inline SVG; type is the system stack.",
-      "Don't use blue for emphasis, headings, or brand presence.",
-      "Don't fill anything with red. Red is text.",
-      "Don't add a fourth neutral tone or a second radius family.",
-      "Don't animate an entrance on more than one element per window; one authored moment, and on the welcome screen it is already spent on the tick and the travelling pane.",
-      "Don't let a state change reflow a list. Colour changes; geometry holds.",
-      "Don't show a control, count, or claim the app cannot verify — the UI is bound by the product's honesty rule as tightly as by its palette."
+      "Don't add brand gradients or decorative colours to UI chrome outside the Morning Peach Prism app mark (the #welcome miniature desktop wallpaper --stage-wall is the sole explicit exception).",
+      "Don't clip .about__mark, .updates__mark, or .welcome__mark with CSS border-radius or wrap them in opaque rounded boxes.",
+      "Don't introduce webfonts or external icon packages; rely on native system typography and inline assets.",
+      "Don't fill destructive buttons with solid red; danger uses --danger text and subtle --danger-tint hover fills.",
+      "Don't claim backend-native geometry distances are universally \"px\" in cross-platform UI copy or documentation.",
+      "Don't allow state changes (warning notes, focus, recording, lock dots) to cause layout jumps."
     ]
   }
 }

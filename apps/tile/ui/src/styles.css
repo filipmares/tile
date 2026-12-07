@@ -69,6 +69,13 @@
   --danger-tint: rgba(180, 35, 24, 0.09);
   --amber-tint: rgba(217, 119, 6, 0.11);
 
+  --jewel-shadow:
+    drop-shadow(0 8px 18px rgba(154, 62, 178, 0.28))
+    drop-shadow(0 3px 6px rgba(58, 16, 102, 0.16));
+  --jewel-shadow-sm:
+    drop-shadow(0 3px 8px rgba(154, 62, 178, 0.26))
+    drop-shadow(0 1px 2.5px rgba(58, 16, 102, 0.16));
+
   --stage-wall:
     radial-gradient(circle at 22% 18%, rgba(99, 102, 241, 0.24), transparent 56%),
     radial-gradient(circle at 80% 82%, rgba(56, 189, 248, 0.20), transparent 56%),
@@ -137,6 +144,13 @@
     --danger: #f87171;
     --danger-tint: rgba(248, 113, 113, 0.14);
     --amber-tint: rgba(251, 191, 36, 0.12);
+
+    --jewel-shadow:
+      drop-shadow(0 10px 22px rgba(210, 92, 212, 0.30))
+      drop-shadow(0 4px 10px rgba(0, 0, 0, 0.52));
+    --jewel-shadow-sm:
+      drop-shadow(0 3px 9px rgba(210, 92, 212, 0.28))
+      drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
 
     --stage-wall:
       radial-gradient(circle at 22% 18%, rgba(99, 102, 241, 0.30), transparent 56%),
@@ -341,41 +355,21 @@ body {
   }
 }
 
-.jewel-frame {
-  width: 64px;
-  height: 64px;
-  border-radius: 16px;
-  padding: 4px;
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.28),
-    rgba(255, 255, 255, 0.04)
-  );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    0 10px 24px -8px rgba(79, 70, 229, 0.42),
-    0 4px 10px -4px rgba(0, 0, 0, 0.28);
+.about__mark,
+.updates__mark {
+  display: block;
   flex: 0 0 auto;
+  filter: var(--jewel-shadow);
 }
 
-.jewel-frame--sm {
+.about__mark {
   width: 56px;
   height: 56px;
-  border-radius: 14px;
 }
 
-html[data-os="win"] .jewel-frame {
-  border-radius: 12px;
-}
-
-html[data-os="win"] .jewel-frame--sm {
-  border-radius: 10px;
-}
-
-.jewel-frame img {
-  width: 100%;
-  height: 100%;
-  display: block;
+.updates__mark {
+  width: 48px;
+  height: 48px;
 }
 
 /* ==========================================================================
@@ -1367,7 +1361,7 @@ html[data-os="win"] .section__hint {
   font-size: 11px;
 }
 
-.updates:focus:not(:focus-visible) {
+.updates:focus {
   outline: none;
 }
 
@@ -1469,6 +1463,10 @@ html[data-os="win"] .updates__notes {
   border-radius: 999px;
 }
 
+#update-progress-detail {
+  margin: 6px 0 0;
+}
+
 .updates__actions {
   width: 100%;
   flex-direction: column;
@@ -1514,7 +1512,7 @@ html[data-os="win"] .updates__notes {
   flex: 0 0 auto;
   width: 28px;
   height: 28px;
-  filter: drop-shadow(0 3px 6px rgba(58, 16, 102, 0.26));
+  filter: var(--jewel-shadow-sm);
 }
 
 .welcome__wordmark {
@@ -1876,6 +1874,10 @@ html[data-os="win"] .slide[data-state="done"] .slide__key::after {
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+
+html[data-os="win"] .welcome__skip {
+  border-radius: 4px;
 }
 
 .welcome__skip:hover {
