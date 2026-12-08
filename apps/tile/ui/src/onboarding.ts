@@ -295,6 +295,8 @@ const walk = {
   /** Real display count and current index; the stage may render at most three. */
   screenCount: 1,
   currentScreen: 0,
+  /** Display holding the saved pre-Tile rectangle that Restore will return to. */
+  restoreScreen: null as number | null,
   displayNeighbors: [] as WelcomeStatus["displayNeighbors"],
   bindings: {} as Partial<Record<WindowAction, Hotkey | null>>,
   compose: null as ComposeLabels | null,
@@ -641,7 +643,8 @@ function ghostFrame(): PaneFrame | null {
   if (!slide || slide.done) return null;
 
   if (slide.id === "restore") {
-    return { ...FLOATING, screen: walk.pane.screen };
+    if (walk.restoreScreen === null) return null;
+    return { ...FLOATING, screen: onStage(walk.restoreScreen) };
   }
 
   if (slide.id === "corner") {
@@ -746,10 +749,18 @@ function reflectOnStage(event: ActionPerformed, place: boolean): void {
   const reported = realScreen === null ? null : onStage(realScreen);
 
   if (THROW_ACTIONS.includes(action as WindowAction)) {
+    const previousScreen = walk.currentScreen;
     const target =
       realScreen ??
       displayTarget(action, walk.currentScreen) ??
       walk.currentScreen;
+    if (
+      walk.restoreScreen === null &&
+      displayTarget(action, previousScreen) === target &&
+      (event.moved || (!event.hadWindow && target !== previousScreen))
+    ) {
+      walk.restoreScreen = previousScreen;
+    }
     walk.currentScreen = target;
     const thrown = {
       ...walk.pane,
@@ -802,16 +813,31 @@ function reflectOnStage(event: ActionPerformed, place: boolean): void {
   ) {
     walk.cycleSeen.add(walk.sizeIndex);
   }
+  if (action === "restore") {
+    const destination =
+      realScreen ?? (event.hadWindow ? null : walk.restoreScreen);
+    if (event.moved || !event.hadWindow) {
+      walk.restoreScreen = null;
+    }
+    if (!place) {
+      renderGhost();
+      return;
+    }
+    if (destination !== null) walk.currentScreen = destination;
+    const onScreen =
+      destination !== null ? onStage(destination) : walk.pane.screen;
+    movePane({ ...FLOATING, screen: onScreen }, false);
+    return;
+  }
+  if (walk.restoreScreen === null && (event.moved || !event.hadWindow)) {
+    walk.restoreScreen = realScreen ?? walk.currentScreen;
+  }
   if (!place) {
     renderGhost();
     return;
   }
   if (realScreen !== null) walk.currentScreen = realScreen;
   const onScreen = reported ?? walk.pane.screen;
-  if (action === "restore") {
-    movePane({ ...FLOATING, screen: onScreen }, false);
-    return;
-  }
   const shape = PANE_SHAPES[action];
   if (shape) movePane({ screen: onScreen, ...shape(fraction) }, true);
 }
@@ -1201,12 +1227,30 @@ function onActionPerformed(event: ActionPerformed): void {
         )
       : showing;
 
-  // An extra repeat of a just-completed slide during ADVANCE_DELAY is mirrored
-  // quietly instead of triggering a false refusal mid-transition.
-  if (showing?.done && !current && satisfies(showing, event)) {
-    reflectOnStage(event, true);
-    renderCyclePips();
-    return;
+  // During ADVANCE_DELAY on a just-completed slide, mirror extra repeats of
+  // that slide or progress steps toward the next unfinished slide (such as
+  // pressing Up while still holding the modifier after a bottom-corner snap)
+  // instead of refusing them mid-transition.
+  if (showing?.done && !current) {
+    if (satisfies(showing, event)) {
+      reflectOnStage(event, true);
+      renderCyclePips();
+      return;
+    }
+    const upcoming = walk.slides.find((slide) => !slide.done);
+    if (!upcoming) {
+      reflectOnStage(event, true);
+      renderCyclePips();
+      return;
+    }
+    const coach = coachingFor(upcoming, event, empty);
+    if (coach?.kind === "progress") {
+      clearRefusal();
+      setWalkNote(coach.note);
+      reflectOnStage(event, true);
+      renderCyclePips();
+      return;
+    }
   }
 
   // A wrong key is wrong whether or not it moved anything. Answering it before
@@ -1394,11 +1438,14 @@ export async function bootWelcome(): Promise<void> {
     Math.max(status.currentScreen, 0),
     walk.screenCount - 1,
   );
+  // On macOS, Carbon hotkeys compose without a keyboard hook; on Windows,
+  // `sync_composer` disables composition whenever no hook is installed.
+  const compositionLive = mac || hotkeyStatus.hookInstalled;
   walk.slides = buildSlides(
     cfg,
     walk.screenCount,
     walk.currentScreen,
-    !hotkeyStatus.hookUnavailable,
+    compositionLive,
   );
   renderDeck();
   // Start the pane on the display the window really is on. The miniatures run
