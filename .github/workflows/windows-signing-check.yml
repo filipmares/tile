@@ -1,0 +1,135 @@
+name: Windows signing check
+
+# Proves Azure Artifact Signing works end to end without going anywhere near a
+# GitHub Release. release.yml publishes every run that goes green — prereleases
+# included — so a draft or throwaway tag is not a safe place to try signing out.
+#
+# This workflow is non-publishing by construction, not by convention: its token
+# is read-only, so it cannot create, edit or publish a release even if a step
+# tried to. It builds the Windows NSIS installer from the selected branch with
+# the same signing action release.yml uses, then runs the same installer checks
+# release.yml runs before publishing, with signatures required.
+#
+#   gh workflow run windows-signing-check.yml --ref main
+#
+# See docs/RELEASING.md → Validate signing without publishing.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-signing-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sign:
+    name: Build, sign and verify the Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    # Matches release.yml so the binary that gets signed is the same kind a
+    # release ships.
+    env:
+      TILE_BUILD_KIND: installed
+    steps:
+      # Unlike release.yml, which falls back to an unsigned build, a signing
+      # check without credentials has nothing to check.
+      - name: Require the Azure signing secrets
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE: ${{ secrets.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID \
+                      AZURE_ARTIFACT_SIGNING_ENDPOINT AZURE_ARTIFACT_SIGNING_ACCOUNT \
+                      AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE; do
+            if [ -z "${!name}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing repository secrets: ${missing[*]}. See docs/RELEASING.md → One-time Windows signing setup."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          env-vars: TILE_BUILD_KIND
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/tile/ui/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/tile/ui
+        run: npm ci
+
+      # Updater artifacts need the minisign private key, which this check has no
+      # use for, so they are switched off rather than the key handed over.
+      - name: Skip updater artifacts
+        shell: bash
+        run: echo '{"bundle":{"createUpdaterArtifacts":false}}' > apps/tile/tauri.check.conf.json
+
+      - name: Configure Windows code signing
+        id: windows-signing
+        uses: ./.github/actions/configure-windows-signing
+        with:
+          endpoint: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          account: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile: ${{ secrets.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE }}
+
+      # No tagName, releaseName or releaseId: tauri-action only builds, and the
+      # token it is handed is read-only regardless.
+      - name: Build the app
+        id: build
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        with:
+          projectPath: apps/tile
+          args: --bundles nsis --config tauri.check.conf.json ${{ steps.windows-signing.outputs.config-arg }}
+
+      - name: Verify the signed installer
+        id: verify
+        shell: pwsh
+        env:
+          ARTIFACTS: ${{ steps.build.outputs.artifactPaths }}
+        run: |
+          $version = (Get-Content apps/tile/tauri.conf.json -Raw | ConvertFrom-Json).version
+          ./.github/scripts/verify-windows-installer.ps1 `
+            -ArtifactPaths $env:ARTIFACTS `
+            -Version $version `
+            -RequireSignature
+          $setup = ($env:ARTIFACTS | ConvertFrom-Json) |
+            Where-Object { $_ -like '*-setup.exe' } | Select-Object -First 1
+          "setup=$setup" >> $env:GITHUB_OUTPUT
+
+      # Kept briefly so the SmartScreen prompt and publisher name can be checked
+      # by hand before the first signed release. This is a signed build of an
+      # unreleased commit, so it is not meant to outlive that check.
+      - name: Upload the signed installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: tile-signed-installer
+          path: ${{ steps.verify.outputs.setup }}
+          retention-days: 3
+          if-no-files-found: error

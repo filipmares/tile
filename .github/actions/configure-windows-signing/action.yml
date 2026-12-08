@@ -1,0 +1,63 @@
+name: Configure Windows code signing
+description: >-
+  Installs the pinned Azure Artifact Signing CLI and writes the Tauri config
+  overlay that makes the bundler sign tile.exe and the NSIS installer. Shared by
+  release.yml and windows-signing-check.yml so the non-publishing check
+  exercises exactly the signing path a release uses.
+
+# Azure Artifact Signing (formerly Trusted Signing) signs both the app binary
+# and the installer, which is why it is wired through Tauri's `signCommand`
+# rather than applied to the finished .exe afterwards: signing only the
+# installer leaves the tile.exe inside it unsigned, so SmartScreen and the
+# Defender publisher name go wrong on first launch.
+#
+# `signCommand` lives in a generated config overlay instead of tauri.conf.json
+# because a committed signCommand would make every local `tauri build` — and
+# every unsigned CI build — fail on a missing tool.
+#
+# The service principal credentials are not inputs: artifact-signing-cli reads
+# AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID from the environment
+# of the build step that invokes it.
+
+inputs:
+  endpoint:
+    description: Artifact Signing region endpoint, e.g. https://wus2.codesigning.azure.net
+    required: true
+  account:
+    description: Artifact Signing account name
+    required: true
+  certificate-profile:
+    description: Public Trust certificate profile name
+    required: true
+
+outputs:
+  config-arg:
+    description: Argument to append to `tauri build` so it loads the overlay.
+    value: ${{ steps.overlay.outputs.config-arg }}
+
+runs:
+  using: composite
+  steps:
+    - name: Write signing config overlay
+      id: overlay
+      shell: bash
+      env:
+        AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ inputs.endpoint }}
+        AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ inputs.account }}
+        AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE: ${{ inputs.certificate-profile }}
+      run: |
+        set -euo pipefail
+        # Pinned rather than floating: this tool holds the keys to what the
+        # signature says, so an upstream release should be an explicit change
+        # here, not something that arrives silently on the next tag.
+        cargo install artifact-signing-cli --version 0.11.0 --locked
+
+        # -d sets the description shown in the UAC and SmartScreen prompts;
+        # without it Windows displays a random string.
+        jq -n \
+          --arg cmd "artifact-signing-cli -e $AZURE_ARTIFACT_SIGNING_ENDPOINT -a $AZURE_ARTIFACT_SIGNING_ACCOUNT -c $AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE -d Tile %1" \
+          '{bundle: {windows: {signCommand: $cmd}}}' \
+          > apps/tile/tauri.signing.conf.json
+        cat apps/tile/tauri.signing.conf.json
+
+        echo "config-arg=--config tauri.signing.conf.json" >> "$GITHUB_OUTPUT"
