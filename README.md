@@ -75,7 +75,7 @@ Every action is also clickable from the **menu bar / system tray** menu (`Left`,
 
 ### Repeat to cycle sizes
 
-Pressing <kbd>←</kbd>, <kbd>→</kbd>, or a composed corner again steps through your enabled widths (`½ → ⅔ → ⅓` by default, with `¼` and `¾` optional in Settings). The cycle resets as soon as you switch windows, run a different action, or move the window yourself — and <kbd>↓</kbd> always restores to where the window lived **before** Tile touched it.
+Pressing <kbd>←</kbd>, <kbd>→</kbd>, or a composed corner again steps through your enabled widths (`½ → ⅔ → ⅓` by default, with `¼` and `¾` optional in Settings). The cycle resets as soon as you switch windows, run a different action, or move the window yourself — and pressing **`Base`** + <kbd>↓</kbd> on a fresh hold always restores to where the window lived **before** Tile touched it (while keeping **`Base`** held after <kbd>←</kbd>/<kbd>→</kbd> steps vertically through corners instead).
 
 <div align="center">
 <picture>
@@ -133,7 +133,7 @@ The footer includes **Show welcome guide** and **Restore defaults** (with inline
 
 - Settings are stored in `config.json` with `"schemaVersion": 2` (v1 configs migrate automatically).
 - Fields are validated individually, so a single mistyped hand-edit resets only that field.
-- Unreadable or newer-version files fall back to defaults while preserving the original beside it as `config.corrupt-<timestamp>.json` (up to five backups kept) and notifying you once in Settings.
+- Unreadable files fall back to defaults, while files from a newer Tile version keep all recognized settings; in both cases, the original file is backed up beside it as `config.corrupt-<timestamp>.json` (up to five backups kept) and Settings notifies you once.
 - Animation timing can also be edited directly:
   ```jsonc
   "animation": {
