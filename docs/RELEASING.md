@@ -238,7 +238,7 @@ az group create --name tile-signing --location westus2
 az artifact-signing create --name <account> --resource-group tile-signing \
   --location westus2 --sku Basic
 az artifact-signing show --name <account> --resource-group tile-signing \
-  --query properties.accountUri --output tsv
+  --query accountUri --output tsv
 ```
 
 The account name is 3–24 characters and globally unique. The last command
