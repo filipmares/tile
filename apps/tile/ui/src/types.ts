@@ -324,6 +324,7 @@ export interface WelcomeStatus {
 
 export interface ActionPerformed {
   action: ActionTarget;
+  composed: boolean;
   moved: boolean;
   hadWindow: boolean;
   screen: number | null;

@@ -144,6 +144,7 @@ pub fn notify_action_performed<R: Runtime>(app: &AppHandle<R>, report: ActionRep
     }
     let payload = ActionPerformedDto {
         action: report.target,
+        composed: report.composed,
         moved: report.outcome == ActionOutcome::Moved,
         had_window: report.outcome != ActionOutcome::NoWindow,
         screen: report.screen,

@@ -67,6 +67,10 @@ pub struct Engine {
     pub history: WindowHistory,
     cycle: Option<CycleState>,
     composer: CornerComposer,
+    /// Separate composer for empty-desk previews so previewing single-hold
+    /// gestures never leaks state into a real window.
+    preview_composer: CornerComposer,
+    preview_center_step: usize,
 }
 
 /// Snapshot of one window's history and cycle state so a tentative commit in a
@@ -105,6 +109,8 @@ impl Engine {
             history: WindowHistory::new(),
             cycle: None,
             composer: CornerComposer::new(),
+            preview_composer: CornerComposer::new(),
+            preview_center_step: 0,
         }
     }
 
@@ -123,13 +129,15 @@ impl Engine {
     pub fn restore_window(&mut self, snapshot: WindowRollback) {
         self.history.restore(snapshot.id, snapshot.history_entry);
         self.cycle = snapshot.cycle;
-        self.composer.reset();
+        self.reset_composition();
     }
 
     /// Clears any in-progress single-hold composition (for example when focus
     /// is lost or shortcut settings change).
     pub fn reset_composition(&mut self) {
         self.composer.reset();
+        self.preview_composer.reset();
+        self.preview_center_step = 0;
     }
 
     /// Resolves single-hold composition for `request` against `window` and
@@ -146,6 +154,8 @@ impl Engine {
         window: &WindowSnapshot,
         screens: &[Screen],
     ) -> ActionRequest {
+        self.preview_composer.reset();
+        self.preview_center_step = 0;
         if request.composed || request.vertical_center.is_some() {
             if request.hold.is_none() {
                 self.composer.reset();
@@ -176,6 +186,54 @@ impl Engine {
                 .is_some_and(|screen| self.next_vertical_center_rect(window, screen).is_some());
         self.composer
             .press_hold(action, Some(hold), window.id, can_advance_center)
+    }
+
+    /// Resolves single-hold composition when no movable window is focused, so
+    /// empty-desk walkthrough previews follow the same corner and vertical
+    /// center rules without leaking into real window composition.
+    pub fn resolve_preview(&mut self, request: ActionRequest) -> ActionRequest {
+        self.composer.reset();
+        if request.composed || request.vertical_center.is_some() {
+            if request.hold.is_none() {
+                self.preview_composer.reset();
+                self.preview_center_step = 0;
+            }
+            return request;
+        }
+        let Some(hold) = request.hold else {
+            self.preview_composer.reset();
+            self.preview_center_step = 0;
+            return request;
+        };
+        if self.config.compose_modifiers().is_none() {
+            self.preview_composer.reset();
+            self.preview_center_step = 0;
+            return ActionRequest {
+                hold: None,
+                ..request
+            };
+        }
+        let Some(action) = request.target.as_action() else {
+            self.preview_composer.reset();
+            self.preview_center_step = 0;
+            return ActionRequest {
+                hold: None,
+                ..request
+            };
+        };
+        let can_advance_center = action == WindowAction::Maximize
+            && self.preview_composer.is_at_vertical_center(hold, 0)
+            && self.config.cycles_sizes()
+            && self.preview_center_step + 1 < self.config.cycle_sizes().len();
+        let resolved = self
+            .preview_composer
+            .press_hold(action, Some(hold), 0, can_advance_center);
+        match resolved.vertical_center {
+            Some(VerticalCenterStep::Start) => self.preview_center_step = 0,
+            Some(VerticalCenterStep::Next) => self.preview_center_step += 1,
+            None => self.preview_center_step = 0,
+        }
+        resolved
     }
 
     /// Computes the [`Plan`] for applying `action` to `window`.
@@ -1285,5 +1343,60 @@ mod tests {
                 recenter: false,
             }
         );
+    }
+
+    #[test]
+    fn resolve_preview_composes_corners_and_vertical_center_without_leaking() {
+        let mut engine = Engine::default();
+        let screens = [screen()];
+        let win = window();
+
+        // One continuous hold on an empty desk walks side -> top corner -> maximize
+        // -> center cycle (1/2, 2/3, 1/3) -> maximize.
+        let r1 =
+            engine.resolve_preview(ActionRequest::from_hotkey(WindowAction::RightHalf, Some(1)));
+        assert_eq!(r1.target, ActionTarget::Action(WindowAction::RightHalf));
+        assert!(!r1.composed);
+
+        let r2 =
+            engine.resolve_preview(ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)));
+        assert_eq!(r2.target, ActionTarget::Corner(Corner::TopRight));
+        assert!(r2.composed);
+
+        let r3 =
+            engine.resolve_preview(ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)));
+        assert_eq!(r3.target, ActionTarget::Action(WindowAction::Maximize));
+        assert!(!r3.composed);
+
+        let r4 =
+            engine.resolve_preview(ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)));
+        assert_eq!(r4.target, ActionTarget::Action(WindowAction::CenterHalf));
+        assert_eq!(r4.vertical_center, Some(VerticalCenterStep::Start));
+
+        let r5 =
+            engine.resolve_preview(ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)));
+        assert_eq!(r5.target, ActionTarget::Action(WindowAction::CenterHalf));
+        assert_eq!(r5.vertical_center, Some(VerticalCenterStep::Next));
+
+        let r6 =
+            engine.resolve_preview(ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)));
+        assert_eq!(r6.target, ActionTarget::Action(WindowAction::CenterHalf));
+        assert_eq!(r6.vertical_center, Some(VerticalCenterStep::Next));
+
+        let r7 =
+            engine.resolve_preview(ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)));
+        assert_eq!(r7.target, ActionTarget::Action(WindowAction::Maximize));
+        assert_eq!(r7.vertical_center, None);
+
+        // Moving to a real window in the same hold does not inherit preview state.
+        let _ =
+            engine.resolve_preview(ActionRequest::from_hotkey(WindowAction::RightHalf, Some(2)));
+        let real = engine.resolve_request(
+            ActionRequest::from_hotkey(WindowAction::Maximize, Some(2)),
+            &win,
+            &screens,
+        );
+        assert_eq!(real.target, ActionTarget::Action(WindowAction::Maximize));
+        assert!(!real.composed);
     }
 }
