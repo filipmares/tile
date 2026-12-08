@@ -887,6 +887,9 @@ pub enum ActionOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActionReport {
     pub target: ActionTarget,
+    /// True when single-hold composition produced this step (a width-preserving
+    /// side-rail move or a vertical-center `CenterHalf` step).
+    pub composed: bool,
     pub outcome: ActionOutcome,
     /// The display the window is on, or heading for, counted left to right.
     /// `None` when there was no window to act on.
@@ -1054,17 +1057,18 @@ where
             }
         };
         let Some(mut window) = focused else {
-            engine.reset_composition();
             if let Some(s) = staged.take() {
                 flush_superseded(engine, s, observe)?;
                 in_flight = None;
             }
-            log::debug!("ignoring {}: no movable focused window", request.target);
+            let resolved = engine.resolve_preview(request);
+            log::debug!("ignoring {}: no movable focused window", resolved.target);
             if in_flight.is_none() && *outcome != ActionOutcome::Moved {
                 *outcome = ActionOutcome::NoWindow;
             }
             observe(ActionReport {
-                target: request.target,
+                target: resolved.target,
+                composed: resolved.composed || resolved.vertical_center.is_some(),
                 outcome: ActionOutcome::NoWindow,
                 screen: None,
             });
@@ -1096,6 +1100,7 @@ where
 
         let resolved = engine.resolve_request(request, &window, &screens);
         let target_action = resolved.target;
+        let composed = resolved.composed || resolved.vertical_center.is_some();
 
         match engine.plan_request(resolved, &window, &screens) {
             Plan::Move {
@@ -1107,6 +1112,7 @@ where
                 let recenter_in = recenter_area(recenter, &screens, target);
                 let report = ActionReport {
                     target: target_action,
+                    composed,
                     outcome: ActionOutcome::Moved,
                     screen: screen_index(&screens, target),
                 };
@@ -1142,6 +1148,7 @@ where
                 log::debug!("no-op for {target_action}: {reason:?}");
                 let report = ActionReport {
                     target: target_action,
+                    composed,
                     outcome: ActionOutcome::NoOp,
                     screen: screen_index(&screens, window.frame),
                 };
@@ -2509,6 +2516,94 @@ mod tests {
         assert_eq!(
             apply_once(&empty, &mut engine, WindowAction::LeftHalf, &mut |_| {}).unwrap(),
             ActionOutcome::NoWindow
+        );
+    }
+
+    #[test]
+    fn action_reports_carry_composed_flag_for_real_and_preview_holds() {
+        let backend = FakeBackend::new();
+        let mut engine = Engine::new(Config::default());
+        let mut real = Vec::new();
+        for action in [
+            WindowAction::RightHalf,
+            WindowAction::Maximize,
+            WindowAction::Maximize,
+            WindowAction::Maximize,
+        ] {
+            apply_once(
+                &backend,
+                &mut engine,
+                ActionRequest::from_hotkey(action, Some(1)),
+                &mut |r| real.push((r.target, r.composed, r.outcome)),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            real,
+            vec![
+                (
+                    ActionTarget::Action(WindowAction::RightHalf),
+                    false,
+                    ActionOutcome::Moved
+                ),
+                (
+                    ActionTarget::Corner(tile_core::Corner::TopRight),
+                    true,
+                    ActionOutcome::Moved
+                ),
+                (
+                    ActionTarget::Action(WindowAction::Maximize),
+                    false,
+                    ActionOutcome::Moved
+                ),
+                (
+                    ActionTarget::Action(WindowAction::CenterHalf),
+                    true,
+                    ActionOutcome::Moved
+                ),
+            ]
+        );
+
+        let empty = InertWindowBackend;
+        let mut preview = Vec::new();
+        for action in [
+            WindowAction::RightHalf,
+            WindowAction::Maximize,
+            WindowAction::Maximize,
+            WindowAction::Maximize,
+        ] {
+            apply_once(
+                &empty,
+                &mut engine,
+                ActionRequest::from_hotkey(action, Some(2)),
+                &mut |r| preview.push((r.target, r.composed, r.outcome)),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            preview,
+            vec![
+                (
+                    ActionTarget::Action(WindowAction::RightHalf),
+                    false,
+                    ActionOutcome::NoWindow
+                ),
+                (
+                    ActionTarget::Corner(tile_core::Corner::TopRight),
+                    true,
+                    ActionOutcome::NoWindow
+                ),
+                (
+                    ActionTarget::Action(WindowAction::Maximize),
+                    false,
+                    ActionOutcome::NoWindow
+                ),
+                (
+                    ActionTarget::Action(WindowAction::CenterHalf),
+                    true,
+                    ActionOutcome::NoWindow
+                ),
+            ]
         );
     }
 

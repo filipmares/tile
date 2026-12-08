@@ -1681,8 +1681,10 @@ html[data-os="win"] .stage__pane {
 
 .slide__keys {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 6px;
   margin: 0;
 }
 
