@@ -1,4 +1,4 @@
-# Tile
+# <img src="apps/tile/icons/128x128@2x.png" alt="Tile icon" width="32" height="32" align="absmiddle">&nbsp;Tile
 
 **Keyboard-driven window management for Windows and macOS.**
 
@@ -143,7 +143,7 @@ recognisable slot keeps its **relative** place instead, so something filling the
 right half of a 4K panel fills the right half of a 1080p one rather than hanging
 off its edge. That holds across mixed-DPI desks, because the placement is
 computed as fractions of each display's own work area rather than by scaling
-pixels.
+raw coordinates (physical pixels on Windows, points on macOS).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/display-throws-dark.svg">
