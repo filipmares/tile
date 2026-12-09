@@ -4,28 +4,6 @@
 /** Shortcut modifier groups, mirroring `ShortcutGroup::ALL`. */
 export type ShortcutGroup = "placement" | "displays";
 
-export const SHORTCUT_GROUPS: ReadonlyArray<{
-  id: ShortcutGroup;
-  label: string;
-  modifierLabel: string;
-  description: string;
-}> = [
-  {
-    id: "placement",
-    label: "Window placement",
-    modifierLabel: "Base modifier",
-    description:
-      "Hold the base modifier and press a key. Repeat a placement key to cycle widths.",
-  },
-  {
-    id: "displays",
-    label: "Displays",
-    modifierLabel: "Display modifier",
-    description:
-      "Hold the display modifier and press a key to move the window to another display.",
-  },
-];
-
 /**
  * Order, labels and groups mirror `WindowAction::ALL`, `WindowAction::label`
  * and `WindowAction::group`.
@@ -191,8 +169,6 @@ export interface Gaps {
   edgeBottom: number;
   edgeLeft: number;
   edgeRight: number;
-  skipTopEdge: boolean;
-  mainScreenOnly: boolean;
 }
 
 /** `SubsequentExecutionMode` — what a repeated press of an action does. */

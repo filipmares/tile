@@ -1,9 +1,7 @@
-// Hotkey recording and display, mapping browser keyboard events onto the closed
-// `KeyCode` set from `tile-core/src/hotkey.rs`.
+// Hotkey display and validation helpers for the shortcut groups.
 
 import {
   ACTIONS,
-  bindingFor,
   Config,
   groupModifiers,
   Hotkey,
@@ -19,161 +17,6 @@ export function isMac(): boolean {
 
 export function loginItemLabel(): string {
   return isMac() ? "Launch Tile at login" : "Start with Windows";
-}
-
-/** Extracts the modifier bitmask from a keyboard event. */
-export function modifiersFromEvent(e: KeyboardEvent): number {
-  let m = 0;
-  if (e.ctrlKey) m |= MOD.CONTROL;
-  if (e.altKey) m |= MOD.ALT;
-  if (e.shiftKey) m |= MOD.SHIFT;
-  if (e.metaKey) m |= MOD.META;
-  return m;
-}
-
-// `KeyboardEvent.code` -> `KeyCode`.
-//
-// `code` is the **physical** key (`KeyC` is the same key on QWERTY, AZERTY and
-// Dvorak); `key` is what the layout produces and would give a different — and
-// unmappable — answer per layout. `VK_*` and `kVK_*` are physical too, so this
-// keeps the recorder honest with what the backends actually register.
-//
-// Layout-specific extras (`IntlBackslash`, `IntlRo`, `IntlYen`) have no
-// `KeyCode` and are deliberately absent.
-const CODE_TO_KEY = {
-  // navigation and editing
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  ArrowUp: "up",
-  ArrowDown: "down",
-  Enter: "enter",
-  Space: "space",
-  Backspace: "backspace",
-  Delete: "delete",
-  Escape: "escape",
-  Tab: "tab",
-  Insert: "insert",
-  Home: "home",
-  End: "end",
-  PageUp: "page-up",
-  PageDown: "page-down",
-  // letters
-  KeyA: "a",
-  KeyB: "b",
-  KeyC: "c",
-  KeyD: "d",
-  KeyE: "e",
-  KeyF: "f",
-  KeyG: "g",
-  KeyH: "h",
-  KeyI: "i",
-  KeyJ: "j",
-  KeyK: "k",
-  KeyL: "l",
-  KeyM: "m",
-  KeyN: "n",
-  KeyO: "o",
-  KeyP: "p",
-  KeyQ: "q",
-  KeyR: "r",
-  KeyS: "s",
-  KeyT: "t",
-  KeyU: "u",
-  KeyV: "v",
-  KeyW: "w",
-  KeyX: "x",
-  KeyY: "y",
-  KeyZ: "z",
-  // top-row digits
-  Digit0: "digit0",
-  Digit1: "digit1",
-  Digit2: "digit2",
-  Digit3: "digit3",
-  Digit4: "digit4",
-  Digit5: "digit5",
-  Digit6: "digit6",
-  Digit7: "digit7",
-  Digit8: "digit8",
-  Digit9: "digit9",
-  // punctuation
-  Backquote: "backtick",
-  Minus: "minus",
-  Equal: "equals",
-  BracketLeft: "left-bracket",
-  BracketRight: "right-bracket",
-  Backslash: "backslash",
-  Semicolon: "semicolon",
-  Quote: "quote",
-  Comma: "comma",
-  Period: "period",
-  Slash: "slash",
-  // function keys
-  F1: "f1",
-  F2: "f2",
-  F3: "f3",
-  F4: "f4",
-  F5: "f5",
-  F6: "f6",
-  F7: "f7",
-  F8: "f8",
-  F9: "f9",
-  F10: "f10",
-  F11: "f11",
-  F12: "f12",
-  F13: "f13",
-  F14: "f14",
-  F15: "f15",
-  F16: "f16",
-  F17: "f17",
-  F18: "f18",
-  F19: "f19",
-  F20: "f20",
-  F21: "f21",
-  F22: "f22",
-  F23: "f23",
-  F24: "f24",
-  // numeric keypad. NumpadEnter is its own physical key, not an alias for
-  // Enter — the Windows hook tells them apart via the extended flag.
-  Numpad0: "numpad0",
-  Numpad1: "numpad1",
-  Numpad2: "numpad2",
-  Numpad3: "numpad3",
-  Numpad4: "numpad4",
-  Numpad5: "numpad5",
-  Numpad6: "numpad6",
-  Numpad7: "numpad7",
-  Numpad8: "numpad8",
-  Numpad9: "numpad9",
-  NumpadAdd: "numpad-add",
-  NumpadSubtract: "numpad-subtract",
-  NumpadMultiply: "numpad-multiply",
-  NumpadDivide: "numpad-divide",
-  NumpadDecimal: "numpad-decimal",
-  NumpadEnter: "numpad-enter",
-} as const;
-
-// Typing the lookup separately does two jobs the object literal cannot: it
-// proves every value above is a real `KeyCode`, and it lets us index with an
-// arbitrary `event.code`.
-const CODE_LOOKUP: Readonly<Record<string, KeyCode | undefined>> = CODE_TO_KEY;
-
-/** Every `KeyCode` some `KeyboardEvent.code` maps to. */
-type RecordableKey = (typeof CODE_TO_KEY)[keyof typeof CODE_TO_KEY];
-
-/** Fails to compile unless `T` is `never`. */
-type AssertNever<T extends never> = T;
-
-/**
- * Compile-time proof that the recorder can produce every `KeyCode`. If a key is
- * added to `tile-core` but not to `CODE_TO_KEY` above, this stops being `never`
- * and the build fails naming the missing key.
- *
- * Exported only because `noUnusedLocals` would otherwise reject it.
- */
-export type UnrecordableKeys = AssertNever<Exclude<KeyCode, RecordableKey>>;
-
-export function keyCodeFromEvent(e: KeyboardEvent): KeyCode | null {
-  return CODE_LOOKUP[e.code] ?? null;
 }
 
 export function windowsHotkeyProblem(hotkey: Hotkey): string | null {
@@ -200,23 +43,6 @@ export function hasAltGrRisk(hotkey: Hotkey): boolean {
   );
 }
 
-/** Every action other than `exclude` whose active shortcut equals `hotkey`. */
-export function actionsUsing(
-  cfg: Config,
-  hotkey: Hotkey,
-  exclude: WindowAction,
-): WindowAction[] {
-  return ACTIONS.map(({ id }) => id).filter((other) => {
-    if (other === exclude) return false;
-    const bound = bindingFor(cfg, other);
-    return (
-      bound !== null &&
-      bound.modifiers === hotkey.modifiers &&
-      bound.key === hotkey.key
-    );
-  });
-}
-
 /**
  * Pairs `[inGroup, inOtherGroup]` that would collide if `group`'s modifier
  * were changed to `modifiers`.
@@ -241,36 +67,6 @@ export function modifierCollisions(
     }
   }
   return collisions;
-}
-
-export interface ModifierPreset {
-  modifiers: number;
-  label: string;
-}
-
-/** Curated safe modifier presets per OS for the group modifier dropdown. */
-export function modifierPresets(mac = isMac()): readonly ModifierPreset[] {
-  if (mac) {
-    return [
-      { modifiers: MOD.CONTROL | MOD.ALT, label: "⌃⌥  Control + Option" },
-      {
-        modifiers: MOD.CONTROL | MOD.ALT | MOD.META,
-        label: "⌃⌥⌘  Control + Option + Command",
-      },
-      { modifiers: MOD.CONTROL | MOD.META, label: "⌃⌘  Control + Command" },
-      { modifiers: MOD.ALT | MOD.META, label: "⌥⌘  Option + Command" },
-      { modifiers: MOD.CONTROL | MOD.SHIFT, label: "⌃⇧  Control + Shift" },
-      { modifiers: MOD.ALT | MOD.SHIFT, label: "⌥⇧  Option + Shift" },
-    ];
-  }
-  return [
-    { modifiers: MOD.META, label: "Win" },
-    { modifiers: MOD.META | MOD.ALT, label: "Win + Alt" },
-    { modifiers: MOD.META | MOD.SHIFT, label: "Win + Shift" },
-    { modifiers: MOD.META | MOD.CONTROL, label: "Win + Ctrl" },
-    { modifiers: MOD.CONTROL | MOD.SHIFT, label: "Ctrl + Shift" },
-    { modifiers: MOD.ALT | MOD.SHIFT, label: "Alt + Shift" },
-  ];
 }
 
 export interface ModifierToggle {
@@ -393,61 +189,6 @@ export function knownWindowsShortcutWarning(hotkey: Hotkey): string | null {
     return "Windows or Game Bar commonly uses this shortcut. Tile may need to intercept it, or it may remain unavailable.";
   }
   return null;
-}
-
-const PURE_MODIFIERS = new Set([
-  "Control",
-  "Alt",
-  "AltGraph",
-  "Shift",
-  "Meta",
-  "OS",
-  "CapsLock",
-]);
-
-export type KeyRecordOutcome =
-  | { kind: "key"; key: KeyCode }
-  | { kind: "clear" }
-  | { kind: "cancel" }
-  | { kind: "pending" }
-  | { kind: "error"; message: string };
-
-/**
- * Interprets one keydown during single-key recording. Accepts either a bare
- * key or a key pressed while holding the group's own modifier out of muscle
- * memory.
- */
-export function interpretKey(
-  e: KeyboardEvent,
-  groupMods: number,
-): KeyRecordOutcome {
-  if (PURE_MODIFIERS.has(e.key)) {
-    return { kind: "pending" };
-  }
-  if (e.code === "Escape") {
-    return { kind: "cancel" };
-  }
-
-  const mods = modifiersFromEvent(e);
-  if ((e.code === "Backspace" || e.code === "Delete") && mods === 0) {
-    return { kind: "clear" };
-  }
-
-  const key = keyCodeFromEvent(e);
-  if (!key) {
-    const shown = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-    return {
-      kind: "error",
-      message: `"${shown}" can't be used as a shortcut key.`,
-    };
-  }
-  if (mods !== 0 && mods !== groupMods) {
-    return {
-      kind: "error",
-      message: "Press just the key — change the modifier above.",
-    };
-  }
-  return { kind: "key", key };
 }
 
 const KEY_LABELS: Readonly<Record<KeyCode, string>> = {

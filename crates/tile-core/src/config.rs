@@ -52,11 +52,6 @@ pub struct Gaps {
     pub edge_bottom: f64,
     pub edge_left: f64,
     pub edge_right: f64,
-    /// Drop the top screen-edge gap entirely.
-    pub skip_top_edge: bool,
-    /// Apply screen-edge gaps only on the primary display. The window gap
-    /// always applies.
-    pub main_screen_only: bool,
 }
 
 impl Default for Gaps {
@@ -67,8 +62,6 @@ impl Default for Gaps {
             edge_bottom: 0.0,
             edge_left: 0.0,
             edge_right: 0.0,
-            skip_top_edge: false,
-            main_screen_only: false,
         }
     }
 }
@@ -83,8 +76,6 @@ impl Gaps {
             edge_bottom: value,
             edge_left: value,
             edge_right: value,
-            skip_top_edge: false,
-            main_screen_only: false,
         }
     }
 
@@ -106,45 +97,17 @@ impl Gaps {
         }
     }
 
-    fn screen_edge(&self, value: f64, main_screen: bool) -> f64 {
-        if self.main_screen_only && !main_screen {
-            0.0
-        } else {
-            value
-        }
-    }
-
-    fn edge_top_effective(&self, main_screen: bool) -> f64 {
-        if self.skip_top_edge {
-            0.0
-        } else {
-            self.screen_edge(self.edge_top, main_screen)
-        }
-    }
-
     /// Insets `rect` per edge: shared edges get half the window gap, screen
     /// edges get the relevant per-side screen-edge gap. Never grows the window.
-    pub fn apply(&self, rect: Rect, shared: SharedEdges, main_screen: bool) -> Rect {
+    pub fn apply(&self, rect: Rect, shared: SharedEdges) -> Rect {
         let half = (self.window / 2.0).max(0.0);
-        let left = if shared.left {
-            half
-        } else {
-            self.screen_edge(self.edge_left, main_screen)
-        };
-        let right = if shared.right {
-            half
-        } else {
-            self.screen_edge(self.edge_right, main_screen)
-        };
-        let top = if shared.top {
-            half
-        } else {
-            self.edge_top_effective(main_screen)
-        };
+        let left = if shared.left { half } else { self.edge_left };
+        let right = if shared.right { half } else { self.edge_right };
+        let top = if shared.top { half } else { self.edge_top };
         let bottom = if shared.bottom {
             half
         } else {
-            self.screen_edge(self.edge_bottom, main_screen)
+            self.edge_bottom
         };
         rect.inset_edges(left, top, right, bottom)
     }
@@ -183,6 +146,7 @@ impl<'de> Deserialize<'de> for Gaps {
                 M: MapAccess<'de>,
             {
                 let mut gaps = Gaps::default();
+                let mut skip_top_edge = false;
                 while let Some(key) = map.next_key::<String>()? {
                     match key.as_str() {
                         "window" => gaps.window = map.next_value()?,
@@ -190,12 +154,15 @@ impl<'de> Deserialize<'de> for Gaps {
                         "edgeBottom" => gaps.edge_bottom = map.next_value()?,
                         "edgeLeft" => gaps.edge_left = map.next_value()?,
                         "edgeRight" => gaps.edge_right = map.next_value()?,
-                        "skipTopEdge" => gaps.skip_top_edge = map.next_value()?,
-                        "mainScreenOnly" => gaps.main_screen_only = map.next_value()?,
+                        // Legacy toggle: preserve effective zero top gap for existing configs.
+                        "skipTopEdge" => skip_top_edge = map.next_value()?,
                         _ => {
                             let _: de::IgnoredAny = map.next_value()?;
                         }
                     }
+                }
+                if skip_top_edge {
+                    gaps.edge_top = 0.0;
                 }
                 Ok(gaps)
             }
@@ -1307,5 +1274,18 @@ mod tests {
         assert_eq!(cfg.params(Some(120)).fps, 120);
         assert_eq!(cfg.params(Some(500)).fps, MAX_ANIMATION_FPS);
         assert_eq!(cfg.params(Some(5)).fps, MIN_ANIMATION_FPS);
+    }
+
+    #[test]
+    fn legacy_gap_flags_migrate_and_ignore_cleanly() {
+        let gaps: Gaps = serde_json::from_str(
+            r#"{"window":8,"edgeTop":16,"edgeBottom":12,"edgeLeft":10,"edgeRight":10,"skipTopEdge":true,"mainScreenOnly":true}"#,
+        )
+        .unwrap();
+        assert_eq!(gaps.window, 8.0);
+        assert_eq!(gaps.edge_top, 0.0);
+        assert_eq!(gaps.edge_bottom, 12.0);
+        assert_eq!(gaps.edge_left, 10.0);
+        assert_eq!(gaps.edge_right, 10.0);
     }
 }

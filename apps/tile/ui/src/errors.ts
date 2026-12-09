@@ -39,9 +39,9 @@ export function settingsErrorMessage(err: unknown): string {
     case "outOfSync":
       return `Tile could not save this change, so it was undone, but whether Tile opens at login may no longer match this setting. Turn ${loginItemLabel()} off and on again to fix it.`;
     case "shortcutTaken":
-      return "Another action started using this shortcut before it was saved, so nothing changed. Record it again to choose whether to replace it.";
+      return "Another shortcut is already using this combination, so nothing changed.";
     case "invalidShortcut":
-      return "That modifier cannot be used with the current keys. Choose a different modifier or change the colliding keys first.";
+      return "That modifier cannot be used with these shortcuts. Choose a different modifier.";
     default:
       return "Tile could not apply this change. Try again.";
   }
