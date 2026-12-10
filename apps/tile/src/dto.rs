@@ -280,6 +280,9 @@ pub struct WelcomeStatusDto {
 #[serde(rename_all = "camelCase")]
 pub struct ActionPerformedDto {
     pub action: ActionTarget,
+    /// True when single-hold composition produced this step (a width-preserving
+    /// side-rail move or a vertical-center `CenterHalf` step).
+    pub composed: bool,
     pub moved: bool,
     pub had_window: bool,
     /// The display the window is on, or heading for, counted left to right.
@@ -344,6 +347,21 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&failed).unwrap(),
             r#"{"status":"error","kind":"signature"}"#
+        );
+    }
+
+    #[test]
+    fn action_performed_serializes_the_ui_contract() {
+        let dto = ActionPerformedDto {
+            action: ActionTarget::Corner(tile_core::Corner::TopRight),
+            composed: true,
+            moved: true,
+            had_window: true,
+            screen: Some(0),
+        };
+        assert_eq!(
+            serde_json::to_string(&dto).unwrap(),
+            r#"{"action":"top-right","composed":true,"moved":true,"hadWindow":true,"screen":0}"#
         );
     }
 }

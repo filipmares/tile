@@ -33,7 +33,6 @@ import {
   listenForHotkeyStatus,
   refreshHotkeyStatus,
   renderBindings,
-  renderShortcutsStatus,
 } from "./shortcuts";
 import { config, setConfig } from "./state";
 import {
@@ -214,8 +213,6 @@ function renderBehaviour(): void {
   dom.gapEdgeBottom.value = String(g.edgeBottom);
   dom.gapEdgeLeft.value = String(g.edgeLeft);
   dom.gapEdgeRight.value = String(g.edgeRight);
-  dom.gapSkipTop.checked = g.skipTopEdge;
-  dom.gapMainOnly.checked = g.mainScreenOnly;
   dom.cycleEnabled.checked = config.subsequentExecutionMode === "cycle-sizes";
   renderCycleSizes(config);
   dom.animate.checked = config.animation.enabled;
@@ -347,8 +344,6 @@ function readGaps(): Gaps {
     edgeBottom: clampGap(Number(dom.gapEdgeBottom.value)),
     edgeLeft: clampGap(Number(dom.gapEdgeLeft.value)),
     edgeRight: clampGap(Number(dom.gapEdgeRight.value)),
-    skipTopEdge: dom.gapSkipTop.checked,
-    mainScreenOnly: dom.gapMainOnly.checked,
   };
 }
 
@@ -467,7 +462,6 @@ async function refreshPermission(): Promise<void> {
     if (ticket !== permissionTicket) return;
   }
   dom.permissionPanel.hidden = !denied;
-  renderShortcutsStatus(denied);
 
   if (denied && permissionTimer === null) {
     permissionTimer = window.setInterval(() => void refreshPermission(), 2000);
@@ -491,8 +485,6 @@ function wireEvents(): void {
   ]) {
     input.addEventListener("change", () => void commitGaps());
   }
-  dom.gapSkipTop.addEventListener("change", () => void commitGaps());
-  dom.gapMainOnly.addEventListener("change", () => void commitGaps());
   dom.cycleEnabled.addEventListener("change", () => void commitCycling());
   dom.animate.addEventListener("change", async () => {
     const enabled = dom.animate.checked;

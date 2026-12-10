@@ -19,14 +19,12 @@ import { renderWholeConfig, saveSetting } from "./settings";
 import { config } from "./state";
 import {
   ACTIONS,
-  bindingFor,
   Config,
   groupModifiers,
   Hotkey,
   HotkeyStatus,
   KeyCode,
   ShortcutGroup,
-  WindowAction,
 } from "./types";
 import { setFieldError } from "./writes";
 
@@ -59,20 +57,11 @@ const STRINGS = {
     `${chord} is unavailable: ${reason ?? "Windows rejected it."}`,
   warningTitle: (label: string) => `Use ${label} anyway?`,
   saveAnyway: "Use it anyway",
-  modifierCollision: (pairs: string) =>
-    `Both groups cannot share this modifier while ${pairs} use the same key. Pick a different modifier.`,
+  modifierCollision:
+    "Both groups cannot use the same modifiers. Pick a different modifier.",
   modifierImpossible: (chord: string, reason: string) =>
     `Cannot use this modifier because ${chord} is unavailable: ${reason}`,
 };
-
-function listLabels(labels: string[]): string {
-  if (labels.length <= 1) return labels.join("");
-  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
-}
-
-function labelFor(action: WindowAction): string {
-  return ACTIONS.find((a) => a.id === action)?.label ?? action;
-}
 
 let hotkeyStatus: HotkeyStatus = {
   bindings: [],
@@ -80,8 +69,6 @@ let hotkeyStatus: HotkeyStatus = {
   hookUnavailable: false,
   applyError: null,
 };
-
-let permissionDenied = false;
 
 export async function refreshHotkeyStatus(): Promise<void> {
   hotkeyStatus = await getHotkeyStatus();
@@ -101,48 +88,6 @@ function renderHotkeyApplyError(): void {
     error === null ? "" : STRINGS.applyError(error);
 }
 
-/** Updates the quiet semantic status chip beside the Shortcuts heading. */
-export function renderShortcutsStatus(denied?: boolean): void {
-  if (denied !== undefined) permissionDenied = denied;
-  if (!config) {
-    dom.shortcutsStatus.hidden = true;
-    return;
-  }
-
-  const unavailableCount = hotkeyStatus.bindings.filter(
-    (b) => b.route === "unavailable",
-  ).length;
-  const activeCount = ACTIONS.filter(
-    (a) => bindingFor(config!, a.id) !== null,
-  ).length;
-
-  let tone: "emerald" | "amber" | "coral" = "emerald";
-  let text = `${activeCount} ${activeCount === 1 ? "chord" : "chords"} active`;
-
-  if (hotkeyStatus.applyError !== null) {
-    tone = "coral";
-    text = "Shortcut issue";
-  } else if (unavailableCount > 0) {
-    tone = "coral";
-    text = `${unavailableCount} unavailable`;
-  } else if (hotkeyStatus.hookUnavailable) {
-    tone = "amber";
-    text = "Retrying shortcuts";
-  } else if (permissionDenied) {
-    tone = "amber";
-    text = "Permission needed";
-  }
-
-  const ledClass = `led led--${tone}`;
-  if (dom.shortcutsStatusLed.className !== ledClass) {
-    dom.shortcutsStatusLed.className = ledClass;
-  }
-  if (dom.shortcutsStatusText.textContent !== text) {
-    dom.shortcutsStatusText.textContent = text;
-  }
-  dom.shortcutsStatus.hidden = false;
-}
-
 export async function listenForHotkeyStatus(): Promise<void> {
   await listen<HotkeyStatus>("hotkey-status-changed", ({ payload }) => {
     const routesChanged =
@@ -152,7 +97,6 @@ export async function listenForHotkeyStatus(): Promise<void> {
     hotkeyStatus = payload;
     renderHotkeyHealth();
     renderHotkeyApplyError();
-    renderShortcutsStatus();
     if (routesChanged && config) renderBindings();
   });
 }
@@ -161,7 +105,6 @@ export function renderBindings(): void {
   if (!config) return;
   renderHotkeyHealth();
   renderHotkeyApplyError();
-  renderShortcutsStatus();
 
   const active = document.activeElement;
   const focusedId =
@@ -307,10 +250,7 @@ async function confirmAndApplyModifiers(
 
   const collisions = modifierCollisions(config, group, modifiers);
   if (collisions.length > 0) {
-    const pairs = listLabels(
-      collisions.map(([a, b]) => `${labelFor(a)} and ${labelFor(b)}`),
-    );
-    setFieldError(dom.bindingError, STRINGS.modifierCollision(pairs));
+    setFieldError(dom.bindingError, STRINGS.modifierCollision);
     renderBindings();
     returnFocus()?.focus();
     return;

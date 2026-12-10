@@ -1,25 +1,28 @@
-// The welcome window: the onboarding deck that teaches Tile's default
-// shortcuts by having the user press them.
+// The welcome window: the onboarding deck that teaches Tile's shortcuts and
+// single-hold gestures by having the user press them.
 
 import { listen } from "@tauri-apps/api/event";
 import {
   closeWelcomeWindow,
   focusWelcome,
   getConfig,
+  getHotkeyStatus,
   getWelcomeStatus,
   setLaunchOnLogin,
   takeOrientation,
 } from "./api";
 import { dom } from "./dom";
-import { formatHotkey, isMac } from "./hotkey";
+import { formatHotkey, formatKey, formatModifiers, isMac } from "./hotkey";
 import { config as sharedConfig, setConfig } from "./state";
 import {
   ActionPerformed,
   ActionTarget,
   bindingFor,
   Config,
+  CornerAction,
   CycleSize,
   Hotkey,
+  HotkeyStatus,
   WelcomeStatus,
   WindowAction,
 } from "./types";
@@ -37,29 +40,74 @@ const STRINGS = {
   snapRight: "Now send it right.",
   snapRightDetail:
     "The same chord, the other arrow. That is the whole pattern.",
+  snapRightDetailCompose: (mods: string) =>
+    `Same modifier, opposite arrow. Keep holding ${mods} if you like.`,
   cycle: "Press it again, and again.",
   // The sizes themselves are named by the pips below, which light up as
   // each one is seen; repeating them here would print the same row twice.
   // What the pips cannot say is why one press is not enough.
   cycleDetail:
     "Every repeat is a new width. This step waits for the whole cycle.",
+  corner: "Tuck it into a corner.",
+  cornerDetailBoth: (mods: string, up: string, down: string) =>
+    `Keep holding ${mods} after a side snap. ${up} or ${down} keeps the current width.`,
+  cornerDetailOne: (mods: string, vert: string) =>
+    `Keep holding ${mods} after a side snap. ${vert} keeps the current width.`,
   maximize: "Fill the screen.",
   maximizeDetailMac:
     "The work area, not full-screen: your menu bar stays put.",
   maximizeDetailOther:
     "The work area, not full-screen: your taskbar stays put.",
+  maximizeDetailComposeMac: (combo: string, up: string, mods: string) =>
+    `Fresh ${combo}, or ${up} past a top corner while holding ${mods}. Menu bar stays put.`,
+  maximizeDetailComposeOther: (combo: string, up: string, mods: string) =>
+    `Fresh ${combo}, or ${up} past a top corner while holding ${mods}. Taskbar stays put.`,
+  center: "Center a column.",
+  centerDetailComposedCycle: (mods: string, up: string) =>
+    `Hold ${mods} and press ${up} again after Maximize. Keep tapping ${up} to cycle widths.`,
+  centerDetailComposedOnce: (mods: string, up: string) =>
+    `Hold ${mods} and press ${up} again after Maximize. Press ${up} again to return.`,
+  centerDetailDirect: (cycles: boolean) =>
+    cycles
+      ? "Centers the window in a column. Repeat to cycle widths."
+      : "Centers the window in a column.",
   display: "Send the window to an adjacent display.",
   displayDetail: "It keeps its shape while moving across monitors.",
-  or: "or",
+  restore: "Put it back where it started.",
+  restoreDetail: "Returns the window to its original size and position.",
+  hold: "Hold",
+  then: "then",
   noKeys: "Tile is waiting for keys.",
   noKeysAside: (home: string) =>
     `None of the default shortcuts are bound. Assign your own in Settings, from the ${home}.`,
   ledeOne:
-    "One shortcut, pressed for real — it moves the window behind this card.",
+    "One step, pressed for real — it moves the window behind this card.",
   ledeMany: (count: string | number) =>
-    `${count} shortcuts, pressed for real — each one moves the window behind this card.`,
-  tryCombo: (combo: string) => `Try ${combo}.`,
-  tryComboOrSkip: (combo: string) => `Try ${combo}, or press Esc to skip.`,
+    `${count} steps, pressed for real — each one moves the window behind this card.`,
+  tryCombo: (hint: string) => `Try ${hint}.`,
+  tryComboOrSkip: (hint: string) => `Try ${hint}, or press Esc to skip.`,
+  cornerHint: (mods: string, side: string, vert: string) =>
+    `holding ${mods}: press ${side}, then ${vert}`,
+  centerHint: (mods: string, up: string) =>
+    `holding ${mods}: press ${up} twice`,
+  cornerStep: (mods: string, vertChoices: string) =>
+    `Keep holding ${mods} and press ${vertChoices} for a corner.`,
+  cornerHold: (mods: string, side: string, vert: string) =>
+    `Hold ${mods} through both keys: press ${side}, then ${vert} without letting go.`,
+  maximizeFromTop: (mods: string, up: string) =>
+    `Still holding ${mods} — press ${up} once more to maximize, or release ${mods} first.`,
+  maximizeFromBottom: (mods: string, up: string) =>
+    `Still holding ${mods} — keep pressing ${up} to maximize, or release ${mods} first.`,
+  centerStep: (mods: string, up: string) =>
+    `Keep holding ${mods} and press ${up} once more for the center column.`,
+  centerFromSide: (mods: string, up: string) =>
+    `Still holding ${mods} — keep pressing ${up} past Maximize for the center column.`,
+  restoreFromBottom: (mods: string, down: string) =>
+    `Still holding ${mods} — press ${down} once more to restore, or release ${mods} first.`,
+  restoreFromSide: (mods: string, down: string) =>
+    `Still holding ${mods} — keep pressing ${down} to restore, or release ${mods} first.`,
+  previewPrefix: (note: string) =>
+    `Preview — ${note.charAt(0).toLowerCase()}${note.slice(1)}`,
   done: "Done",
   step: (at: number, total: number) => `Step ${at} of ${total}`,
   preview: "No window open to move — so that was a preview.",
@@ -144,6 +192,9 @@ const COUNT_WORDS: Record<number, string> = {
   3: "Three",
   4: "Four",
   5: "Five",
+  6: "Six",
+  7: "Seven",
+  8: "Eight",
 };
 
 /** Actions whose repeat walks the size cycle rather than doing nothing. */
@@ -177,18 +228,38 @@ const THROW_ACTIONS: WindowAction[] = [...DISPLAY_ACTIONS];
  */
 const ADVANCE_DELAY = 520;
 
-/** One slide: a shortcut to try, and what counts as having tried it. */
+/** One piece of a slide's key row: either a keycap or connecting prose. */
+interface KeyPart {
+  kind: "key" | "text";
+  text: string;
+}
+
+/** One slide: a shortcut or gesture to try, and what counts as having tried it. */
 interface Slide {
-  id: "snap-left" | "snap-right" | "cycle" | "maximize" | "display";
+  id:
+    | "snap-left"
+    | "snap-right"
+    | "cycle"
+    | "corner"
+    | "maximize"
+    | "center"
+    | "display"
+    | "restore";
   /** The instruction: what to do, in the imperative. */
   line: string;
   /** What the press will actually do — the part the keycap cannot say. */
   detail: string;
-  combos: string[];
+  keys: KeyPart[];
+  /** Phrase substituted into `Try <hint>.` when a press is refused. */
+  hint: string;
   /** Satisfied by any of these, or by a repeat of one for the cycle slide. */
-  actions: WindowAction[];
+  actions: ActionTarget[];
   needsRepeat: boolean;
   done: boolean;
+  /** Default corner ghost when not currently on a side. */
+  defaultCorner?: CornerAction;
+  /** True when `center` is taught via the vertical-center hold gesture. */
+  composedCenter?: boolean;
   /**
    * The display slide's taught throw. It is re-aimed from wherever the window
    * is now, since the window being moved may not be the one that was focused
@@ -203,6 +274,16 @@ interface Slide {
   pips?: HTMLSpanElement[];
 }
 
+/** Labels derived from the user's live placement bindings for coaching copy. */
+interface ComposeLabels {
+  mods: string;
+  sideKey: string;
+  vertKey: string;
+  vertChoices: string;
+  upKey: string | null;
+  downKey: string | null;
+}
+
 /** Everything the deck needs to remember between key presses. */
 const walk = {
   slides: [] as Slide[],
@@ -214,11 +295,16 @@ const walk = {
   /** Real display count and current index; the stage may render at most three. */
   screenCount: 1,
   currentScreen: 0,
+  /** Display holding the saved pre-Tile rectangle that Restore will return to. */
+  restoreScreen: null as number | null,
   displayNeighbors: [] as WelcomeStatus["displayNeighbors"],
   bindings: {} as Partial<Record<WindowAction, Hotkey | null>>,
+  compose: null as ComposeLabels | null,
   pane: FLOATING,
   /** The last action performed, for spotting a repeat. */
   lastAction: null as ActionTarget | null,
+  /** Last snapped width fraction, preserved across composed side <-> corner steps. */
+  lastWidth: 0.5,
   /** Where in the configured size cycle that action currently sits. */
   sizeIndex: -1,
   /** Which cycle sizes the user has actually been shown, by index. */
@@ -238,26 +324,68 @@ let booted = false;
 /** Wrong keys in a row before the deck stops insisting and offers the exit. */
 const REFUSALS_BEFORE_EXIT = 3;
 
+function holdSequence(mods: string, first: string, second: string): KeyPart[] {
+  return [
+    { kind: "text", text: STRINGS.hold },
+    { kind: "key", text: mods },
+    { kind: "text", text: "+" },
+    { kind: "key", text: first },
+    { kind: "text", text: STRINGS.then },
+    { kind: "key", text: second },
+  ];
+}
+
 /**
  * Builds the slides this machine can actually complete. A shortcut nobody has
- * bound and a size cycle the user switched off are left out rather than taught
- * and then disproved.
+ * bound, a size cycle the user switched off, and single-hold gestures when the
+ * platform hook is unavailable are left out rather than taught and disproved.
  *
- * The order is one idea per slide, each one leaning on the last: left, then
- * right so the mirror image is obvious, then the same key again to show that
- * repeating resizes rather than doing nothing, then the whole screen and the
- * adjacent display when one is available.
+ * The order follows one continuous base-modifier hold: left, right, repeat to
+ * cycle widths, up into a corner, up past the corner to maximize, up once more
+ * for a centered column, across displays when multiple are attached, and down
+ * to restore. Every step also works if the user releases between slides.
  */
 function buildSlides(
   cfg: Config | null,
   screenCount: number,
   currentScreen: number,
+  compositionLive: boolean,
 ): Slide[] {
   const slides: Slide[] = [];
   const combo = (action: WindowAction): string | null => {
     const hk = cfg ? bindingFor(cfg, action) : null;
     return hk ? formatHotkey(hk) : null;
   };
+  const keyLabel = (action: WindowAction): string | null => {
+    const key = cfg?.keys[action];
+    return key ? formatKey(key) : null;
+  };
+
+  const mods = cfg ? formatModifiers(cfg.placementModifiers) : "";
+  const leftKey = keyLabel("left-half");
+  const rightKey = keyLabel("right-half");
+  const upKey = keyLabel("maximize");
+  const downKey = keyLabel("restore");
+  const hasSide = Boolean(leftKey || rightKey);
+  const hasVert = Boolean(upKey || downKey);
+  const canCorner = compositionLive && Boolean(mods) && hasSide && hasVert;
+  const canComposedCenter = compositionLive && Boolean(mods) && Boolean(upKey);
+  const hasDirectCenter = Boolean(combo("center-half"));
+  const anyCompose = canCorner || canComposedCenter;
+
+  walk.compose = anyCompose
+    ? {
+        mods,
+        sideKey: rightKey ?? leftKey ?? "",
+        vertKey: upKey ?? downKey ?? "",
+        vertChoices:
+          upKey && downKey
+            ? `${upKey} or ${downKey}`
+            : (upKey ?? downKey ?? ""),
+        upKey,
+        downKey,
+      }
+    : null;
 
   const add = (
     id: Slide["id"],
@@ -272,43 +400,92 @@ function buildSlides(
       id,
       line,
       detail,
-      combos: [keys],
+      keys: [{ kind: "key", text: keys }],
+      hint: keys,
       actions: [action],
       needsRepeat,
       done: false,
     });
   };
 
-  add(
-    "snap-left",
-    "left-half",
-    STRINGS.snapLeft,
-    STRINGS.snapLeftDetail,
-  );
+  add("snap-left", "left-half", STRINGS.snapLeft, STRINGS.snapLeftDetail);
   add(
     "snap-right",
     "right-half",
     STRINGS.snapRight,
-    STRINGS.snapRightDetail,
+    anyCompose ? STRINGS.snapRightDetailCompose(mods) : STRINGS.snapRightDetail,
   );
   // Only worth a slide if repeating actually resizes. With cycling off, or a
   // cycle of one size, a second press changes nothing, and a slide the
   // keyboard cannot satisfy would strand the deck.
   if (walk.cycles && walk.cycleSizes.length > 1 && combo("right-half")) {
-    add(
-      "cycle",
-      "right-half",
-      STRINGS.cycle,
-      STRINGS.cycleDetail,
-      true,
-    );
+    add("cycle", "right-half", STRINGS.cycle, STRINGS.cycleDetail, true);
   }
-  add(
-    "maximize",
-    "maximize",
-    STRINGS.maximize,
-    isMac() ? STRINGS.maximizeDetailMac : STRINGS.maximizeDetailOther,
-  );
+  if (canCorner) {
+    const sideKey = rightKey ?? leftKey!;
+    const vertKey = upKey ?? downKey!;
+    const corners: CornerAction[] = [];
+    if (leftKey && upKey) corners.push("top-left");
+    if (rightKey && upKey) corners.push("top-right");
+    if (leftKey && downKey) corners.push("bottom-left");
+    if (rightKey && downKey) corners.push("bottom-right");
+    const defaultCorner: CornerAction = rightKey
+      ? upKey
+        ? "top-right"
+        : "bottom-right"
+      : upKey
+        ? "top-left"
+        : "bottom-left";
+    slides.push({
+      id: "corner",
+      line: STRINGS.corner,
+      detail:
+        upKey && downKey
+          ? STRINGS.cornerDetailBoth(mods, upKey, downKey)
+          : STRINGS.cornerDetailOne(mods, vertKey),
+      keys: holdSequence(mods, sideKey, vertKey),
+      hint: STRINGS.cornerHint(mods, sideKey, vertKey),
+      actions: corners,
+      needsRepeat: false,
+      done: false,
+      defaultCorner,
+    });
+  }
+  const maxCombo = combo("maximize");
+  if (maxCombo) {
+    const maxDetail =
+      canCorner && upKey
+        ? isMac()
+          ? STRINGS.maximizeDetailComposeMac(maxCombo, upKey, mods)
+          : STRINGS.maximizeDetailComposeOther(maxCombo, upKey, mods)
+        : isMac()
+          ? STRINGS.maximizeDetailMac
+          : STRINGS.maximizeDetailOther;
+    add("maximize", "maximize", STRINGS.maximize, maxDetail);
+  }
+  if (hasDirectCenter) {
+    add(
+      "center",
+      "center-half",
+      STRINGS.center,
+      STRINGS.centerDetailDirect(walk.cycles && walk.cycleSizes.length > 1),
+    );
+  } else if (canComposedCenter && upKey) {
+    slides.push({
+      id: "center",
+      line: STRINGS.center,
+      detail:
+        walk.cycles && walk.cycleSizes.length > 1
+          ? STRINGS.centerDetailComposedCycle(mods, upKey)
+          : STRINGS.centerDetailComposedOnce(mods, upKey),
+      keys: holdSequence(mods, upKey, upKey),
+      hint: STRINGS.centerHint(mods, upKey),
+      actions: ["center-half"],
+      needsRepeat: false,
+      done: false,
+      composedCenter: true,
+    });
+  }
   if (screenCount > 1) {
     const shown = displayKeyFrom(currentScreen);
     const keys = shown ? combo(shown) : null;
@@ -317,7 +494,8 @@ function buildSlides(
         id: "display",
         line: STRINGS.display,
         detail: STRINGS.displayDetail,
-        combos: [keys],
+        keys: [{ kind: "key", text: keys }],
+        hint: keys,
         actions: THROW_ACTIONS.filter((action) => combo(action)),
         needsRepeat: false,
         done: false,
@@ -325,6 +503,7 @@ function buildSlides(
       });
     }
   }
+  add("restore", "restore", STRINGS.restore, STRINGS.restoreDetail);
 
   return slides;
 }
@@ -434,7 +613,8 @@ function aimDisplaySlide(): void {
   if (!shown || !hotkey || shown === slide.shown) return;
   const keys = formatHotkey(hotkey);
   slide.shown = shown;
-  slide.combos = [keys];
+  slide.keys = [{ kind: "key", text: keys }];
+  slide.hint = keys;
   if (slide.keyCap) slide.keyCap.textContent = keys;
 }
 
@@ -446,7 +626,7 @@ function aimDisplaySlide(): void {
  * refusal re-aims the keycap from where the window actually is.
  */
 function satisfies(slide: Slide, event: ActionPerformed): boolean {
-  if (!slide.actions.includes(event.action as WindowAction)) return false;
+  if (!slide.actions.includes(event.action)) return false;
   if (slide.id !== "display") return true;
   if (!event.hadWindow) {
     return displayTarget(event.action, walk.currentScreen) !== null;
@@ -462,9 +642,38 @@ function ghostFrame(): PaneFrame | null {
   const slide = walk.slides[walk.at];
   if (!slide || slide.done) return null;
 
+  if (slide.id === "restore") {
+    if (walk.restoreScreen === null) return null;
+    return { ...FLOATING, screen: onStage(walk.restoreScreen) };
+  }
+
+  if (slide.id === "corner") {
+    let corner = slide.defaultCorner ?? "top-right";
+    let width = 0.5;
+    if (
+      walk.lastAction === "left-half" ||
+      walk.lastAction === "bottom-left" ||
+      walk.lastAction === "top-left"
+    ) {
+      corner = slide.actions.includes("top-left") ? "top-left" : "bottom-left";
+      width = walk.lastWidth;
+    } else if (
+      walk.lastAction === "right-half" ||
+      walk.lastAction === "bottom-right" ||
+      walk.lastAction === "top-right"
+    ) {
+      corner = slide.actions.includes("top-right")
+        ? "top-right"
+        : "bottom-right";
+      width = walk.lastWidth;
+    }
+    const shape = PANE_SHAPES[corner];
+    return shape ? { screen: walk.pane.screen, ...shape(width) } : null;
+  }
+
   const action = slide.id === "display" ? slide.shown : slide.actions[0];
   if (!action) return null;
-  if (THROW_ACTIONS.includes(action)) {
+  if (THROW_ACTIONS.includes(action as WindowAction)) {
     const target = displayTarget(action, walk.currentScreen);
     if (target === null) return null;
     return {
@@ -474,6 +683,12 @@ function ghostFrame(): PaneFrame | null {
   }
   const shape = PANE_SHAPES[action];
   if (!shape) return null;
+
+  if (slide.id === "center" && slide.composedCenter) {
+    const first = walk.cycles ? walk.cycleSizes[0] : undefined;
+    const width = first ? CYCLE_FRACTIONS[first] : 0.5;
+    return { screen: walk.pane.screen, ...shape(width) };
+  }
 
   if (slide.id === "cycle") {
     const sizes = walk.cycleSizes;
@@ -509,8 +724,9 @@ function renderGhost(): void {
 }
 
 /**
- * Mirrors `action` on the stage, following the same size cycle the engine
- * walks so a second press shows the size the real window actually took.
+ * Mirrors `event` on the stage, following the same size cycle and single-hold
+ * composition width rules the engine uses so every press matches the real
+ * window.
  *
  * `place` is false for a press the current slide did not ask for. The
  * bookkeeping still runs either way — the engine's cycle state moved whether
@@ -518,11 +734,8 @@ function renderGhost(): void {
  * one has to be built on what the engine now believes — but the pane stays
  * where the lesson left it instead of following the window off course.
  */
-function reflectOnStage(
-  action: ActionTarget,
-  place: boolean,
-  screen: number | null,
-): void {
+function reflectOnStage(event: ActionPerformed, place: boolean): void {
+  const { action, composed, screen } = event;
   const repeat = action === walk.lastAction;
   const cycles = walk.cycles && CYCLING_ACTIONS.includes(action);
   // Where Tile actually put the window, which is the only thing that knows
@@ -536,8 +749,18 @@ function reflectOnStage(
   const reported = realScreen === null ? null : onStage(realScreen);
 
   if (THROW_ACTIONS.includes(action as WindowAction)) {
+    const previousScreen = walk.currentScreen;
     const target =
-      realScreen ?? displayTarget(action, walk.currentScreen) ?? walk.currentScreen;
+      realScreen ??
+      displayTarget(action, walk.currentScreen) ??
+      walk.currentScreen;
+    if (
+      walk.restoreScreen === null &&
+      displayTarget(action, previousScreen) === target &&
+      (event.moved || (!event.hadWindow && target !== previousScreen))
+    ) {
+      walk.restoreScreen = previousScreen;
+    }
     walk.currentScreen = target;
     const thrown = {
       ...walk.pane,
@@ -550,15 +773,33 @@ function reflectOnStage(
     return;
   }
 
-  if (repeat && cycles) {
+  let fraction = 0.5;
+  if (composed && action !== "center-half") {
+    // Side <-> corner vertical step preserves the current snapped width and cycle step.
+    fraction = walk.lastWidth;
+  } else if (action === "center-half" && composed) {
+    // Vertical center starts at the first configured cycle size (when cycling is on),
+    // then walks remaining sizes on repeat.
+    if (repeat && cycles) {
+      walk.sizeIndex = (walk.sizeIndex + 1) % walk.cycleSizes.length;
+    } else {
+      walk.sizeIndex = walk.cycles ? 0 : walk.cycleSizes.indexOf("one-half");
+    }
+    const size = walk.cycleSizes[walk.sizeIndex];
+    fraction = walk.cycles && size ? CYCLE_FRACTIONS[size] : 0.5;
+  } else if (repeat && cycles) {
     walk.sizeIndex = (walk.sizeIndex + 1) % walk.cycleSizes.length;
+    const size = walk.cycleSizes[walk.sizeIndex];
+    fraction = size ? CYCLE_FRACTIONS[size] : 0.5;
   } else {
-    // A first press is always a half, which is where the cycle starts.
+    // A fresh side, direct center-half, maximize, or restore starts from a half.
     walk.sizeIndex = walk.cycleSizes.indexOf("one-half");
+    fraction = 0.5;
   }
-  const size = walk.cycleSizes[walk.sizeIndex];
-  const fraction = repeat && cycles && size ? CYCLE_FRACTIONS[size] : 0.5;
 
+  if (CYCLING_ACTIONS.includes(action)) {
+    walk.lastWidth = fraction;
+  }
   walk.lastAction = action;
   // Only the cycle slide's own key counts towards its progress. Walking the
   // cycle on the other side proves the same thing, but this slide asks for a
@@ -567,10 +808,29 @@ function reflectOnStage(
   const teaches = walk.slides.find((s) => s.id === "cycle");
   if (
     place &&
-    teaches?.actions.includes(action as WindowAction) &&
+    teaches?.actions.includes(action) &&
     walk.sizeIndex >= 0
   ) {
     walk.cycleSeen.add(walk.sizeIndex);
+  }
+  if (action === "restore") {
+    const destination =
+      realScreen ?? (event.hadWindow ? null : walk.restoreScreen);
+    if (event.moved || !event.hadWindow) {
+      walk.restoreScreen = null;
+    }
+    if (!place) {
+      renderGhost();
+      return;
+    }
+    if (destination !== null) walk.currentScreen = destination;
+    const onScreen =
+      destination !== null ? onStage(destination) : walk.pane.screen;
+    movePane({ ...FLOATING, screen: onScreen }, false);
+    return;
+  }
+  if (walk.restoreScreen === null && (event.moved || !event.hadWindow)) {
+    walk.restoreScreen = realScreen ?? walk.currentScreen;
   }
   if (!place) {
     renderGhost();
@@ -578,16 +838,104 @@ function reflectOnStage(
   }
   if (realScreen !== null) walk.currentScreen = realScreen;
   const onScreen = reported ?? walk.pane.screen;
-  if (action === "restore") {
-    movePane({ ...FLOATING, screen: onScreen }, false);
-    return;
-  }
   const shape = PANE_SHAPES[action];
   if (shape) movePane({ screen: onScreen, ...shape(fraction) }, true);
 }
 
+/**
+ * Recognises expected intermediate steps along a single-hold gesture so the
+ * deck coaches the user instead of refusing a valid half-way key press.
+ */
+function coachingFor(
+  slide: Slide,
+  event: ActionPerformed,
+  empty: boolean,
+): { kind: "progress" | "refuse"; note: string } | null {
+  const c = walk.compose;
+  if (!c) return null;
+  const fmt = (note: string) => (empty ? STRINGS.previewPrefix(note) : note);
+
+  if (slide.id === "corner") {
+    if (event.action === "left-half" || event.action === "right-half") {
+      return {
+        kind: "progress",
+        note: fmt(STRINGS.cornerStep(c.mods, c.vertChoices)),
+      };
+    }
+    if (
+      event.action === "maximize" ||
+      (event.action === "restore" && !c.upKey)
+    ) {
+      return {
+        kind: "refuse",
+        note: STRINGS.cornerHold(c.mods, c.sideKey, c.vertKey),
+      };
+    }
+  }
+
+  if (slide.id === "maximize" && event.composed && c.upKey) {
+    if (event.action === "top-left" || event.action === "top-right") {
+      return {
+        kind: "progress",
+        note: fmt(STRINGS.maximizeFromTop(c.mods, c.upKey)),
+      };
+    }
+    if (event.action === "left-half" || event.action === "right-half") {
+      return {
+        kind: "progress",
+        note: fmt(STRINGS.maximizeFromBottom(c.mods, c.upKey)),
+      };
+    }
+  }
+
+  if (slide.id === "center" && slide.composedCenter && c.upKey) {
+    if (event.action === "maximize") {
+      return {
+        kind: "progress",
+        note: fmt(STRINGS.centerStep(c.mods, c.upKey)),
+      };
+    }
+    if (
+      event.composed &&
+      (event.action === "top-left" ||
+        event.action === "top-right" ||
+        event.action === "left-half" ||
+        event.action === "right-half")
+    ) {
+      return {
+        kind: "progress",
+        note: fmt(STRINGS.centerFromSide(c.mods, c.upKey)),
+      };
+    }
+  }
+
+  if (slide.id === "restore" && event.composed && c.downKey) {
+    if (event.action === "bottom-left" || event.action === "bottom-right") {
+      return {
+        kind: "progress",
+        note: fmt(STRINGS.restoreFromBottom(c.mods, c.downKey)),
+      };
+    }
+    if (event.action === "left-half" || event.action === "right-half") {
+      return {
+        kind: "progress",
+        note: fmt(STRINGS.restoreFromSide(c.mods, c.downKey)),
+      };
+    }
+  }
+
+  return null;
+}
+
 /** How long the pane spends turning a press down. */
 const REFUSAL_MS = 340;
+
+/** Clears any in-flight refusal shake when a valid or coaching press lands. */
+function clearRefusal(): void {
+  walk.refusals = 0;
+  window.clearTimeout(walk.refusal);
+  dom.welcomePane.classList.remove("stage__pane--refused");
+}
 
 /**
  * Turns down a press the current slide did not ask for.
@@ -598,7 +946,7 @@ const REFUSAL_MS = 340;
  * the note repeats the refusal in words, and makes it the instruction rather
  * than a scolding.
  */
-function refusePress(slide: Slide): void {
+function refusePress(slide: Slide, customNote?: string): void {
   const pane = dom.welcomePane;
   pane.classList.remove("stage__pane--refused");
   // Restart the animation rather than let a second wrong press land in the
@@ -612,9 +960,6 @@ function refusePress(slide: Slide): void {
     REFUSAL_MS,
   );
 
-  const combo = slide.combos[0];
-  if (combo) setWalkNote(STRINGS.tryCombo(combo));
-
   // Three wrong keys in a row is not a user who needs the instruction repeated
   // a fourth time — it is a user who wants out and has no way to say so. Skip
   // is a mouse target only because this window deliberately holds no keyboard,
@@ -626,7 +971,11 @@ function refusePress(slide: Slide): void {
   if (walk.refusals >= REFUSALS_BEFORE_EXIT && !walk.hasKeyboard) {
     void claimKeyboard(dom.welcomeSkip);
     dom.welcomeSkipKey.hidden = false;
-    setWalkNote(combo ? STRINGS.tryComboOrSkip(combo) : null);
+    setWalkNote(slide.hint ? STRINGS.tryComboOrSkip(slide.hint) : null);
+  } else {
+    setWalkNote(
+      customNote ?? (slide.hint ? STRINGS.tryCombo(slide.hint) : null),
+    );
   }
 }
 
@@ -641,18 +990,19 @@ function renderDeck(): void {
 
     const keys = document.createElement("p");
     keys.className = "slide__keys";
-    slide.combos.forEach((text, i) => {
-      if (i > 0) {
-        const or = document.createElement("span");
-        or.className = "slide__or";
-        or.textContent = STRINGS.or;
-        keys.append(or);
+    slide.keys.forEach((part) => {
+      if (part.kind === "text") {
+        const sep = document.createElement("span");
+        sep.className = "slide__or";
+        sep.textContent = part.text;
+        keys.append(sep);
+      } else {
+        const kbd = document.createElement("kbd");
+        kbd.className = "slide__key";
+        kbd.textContent = part.text;
+        keys.append(kbd);
+        if (!slide.keyCap) slide.keyCap = kbd;
       }
-      const kbd = document.createElement("kbd");
-      kbd.className = "slide__key";
-      kbd.textContent = text;
-      keys.append(kbd);
-      if (i === 0) slide.keyCap = kbd;
     });
 
     const line = document.createElement("p");
@@ -706,10 +1056,9 @@ function renderDeck(): void {
     dom.welcomeSkip.hidden = true;
     dom.welcomeLede.textContent = "";
   } else {
-    // Counted from the slides that were actually built, never from the four
-    // this deck usually has: a machine missing a binding gets a shorter deck,
-    // and a promise of four steps it is not going to deliver would be the one
-    // dishonest line on the screen.
+    // Counted from the slides that were actually built: a machine missing a
+    // binding or hook gets a shorter deck, and promising steps it is not going
+    // to deliver would be the one dishonest line on the screen.
     dom.welcomeLede.textContent =
       walk.slides.length === 1
         ? STRINGS.ledeOne
@@ -738,12 +1087,13 @@ function renderCyclePips(): void {
 /**
  * Hands the keyboard to this window for the closing slide.
  *
- * The deck spends four slides refusing focus on purpose: whatever the user was
- * last in has to stay the thing Tile moves, or the proof lands somewhere they
- * cannot see. That reason expires exactly here. There is no shortcut left to
- * demonstrate and nothing left to move, so being frontmost costs nothing — and
- * it buys the last step the same keyboard the other four were taught with.
- * Return finishing the walkthrough is the deck keeping its own promise.
+ * The deck spends its active slides refusing focus on purpose: whatever the
+ * user was last in has to stay the thing Tile moves, or the proof lands
+ * somewhere they cannot see. That reason expires exactly here. There is no
+ * shortcut left to demonstrate and nothing left to move, so being frontmost
+ * costs nothing — and it buys the last step the same keyboard the rest of the
+ * deck was taught with. Return finishing the walkthrough is the deck keeping
+ * its own promise.
  */
 async function claimKeyboard(target: HTMLElement): Promise<void> {
   try {
@@ -843,14 +1193,31 @@ function onActionPerformed(event: ActionPerformed): void {
   // to follow, so every press is simply mirrored and none can be wrong.
   const showing = walk.skipped ? undefined : walk.slides[walk.at];
 
+  if (showing && !showing.done && !satisfies(showing, event)) {
+    const coach = coachingFor(showing, event, empty);
+    if (coach?.kind === "progress") {
+      clearRefusal();
+      setWalkNote(coach.note);
+      reflectOnStage(event, true);
+      renderCyclePips();
+      return;
+    }
+    if (coach?.kind === "refuse") {
+      reflectOnStage(event, false);
+      refusePress(showing, coach.note);
+      return;
+    }
+  }
+
   // A press the current slide did not ask for may still be a slide's own key,
-  // pressed early. Someone who already knows Tile should not be refused for
+  // pressed early (or pressed swiftly while the previous slide is still
+  // animating out). Someone who already knows Tile should not be refused for
   // proving it in a different order than the deck happened to choose, so a key
   // is credited to whichever unfinished slide teaches it. The cycle is left
   // out: it is a lesson about pressing one key repeatedly, and a single press
   // of it out of order has not shown that.
   const current =
-    showing && !satisfies(showing, event)
+    showing && (showing.done || !satisfies(showing, event))
       ? walk.slides.find(
           (slide) =>
             !slide.done &&
@@ -860,12 +1227,38 @@ function onActionPerformed(event: ActionPerformed): void {
         )
       : showing;
 
+  // During ADVANCE_DELAY on a just-completed slide, mirror extra repeats of
+  // that slide or progress steps toward the next unfinished slide (such as
+  // pressing Up while still holding the modifier after a bottom-corner snap)
+  // instead of refusing them mid-transition.
+  if (showing?.done && !current) {
+    if (satisfies(showing, event)) {
+      reflectOnStage(event, true);
+      renderCyclePips();
+      return;
+    }
+    const upcoming = walk.slides.find((slide) => !slide.done);
+    if (!upcoming) {
+      reflectOnStage(event, true);
+      renderCyclePips();
+      return;
+    }
+    const coach = coachingFor(upcoming, event, empty);
+    if (coach?.kind === "progress") {
+      clearRefusal();
+      setWalkNote(coach.note);
+      reflectOnStage(event, true);
+      renderCyclePips();
+      return;
+    }
+  }
+
   // A wrong key is wrong whether or not it moved anything. Answering it before
   // the moved-check matters on the maximize slide, where the window is often
   // already where the wrong key would put it: without this, the one press most
   // likely to be a mistake is the one press that gets no answer at all.
   if (showing && !current) {
-    reflectOnStage(event.action, false, event.screen);
+    reflectOnStage(event, false);
     refusePress(showing);
     return;
   }
@@ -876,11 +1269,11 @@ function onActionPerformed(event: ActionPerformed): void {
   // them. Crediting only movement stranded the deck whenever someone's window
   // happened to start in the position being taught, and on the first slide that
   // is a walkthrough which cannot be finished at all.
-  walk.refusals = 0;
+  clearRefusal();
   setWalkNote(empty ? STRINGS.preview : null);
 
   const repeat = event.action === walk.lastAction;
-  reflectOnStage(event.action, true, event.screen);
+  reflectOnStage(event, true);
   renderCyclePips();
   if (!current) return;
 
@@ -1008,13 +1401,30 @@ export async function bootWelcome(): Promise<void> {
     currentScreen: 0,
     displayNeighbors: [],
   };
-  try {
-    status = await getWelcomeStatus();
-  } catch (err) {
-    // One display and something to move is the modest guess: it teaches the
-    // two steps that always exist rather than promising a second screen.
-    console.error("could not read the welcome status", err);
-  }
+  let hotkeyStatus: HotkeyStatus = {
+    bindings: [],
+    hookInstalled: false,
+    hookUnavailable: false,
+    applyError: null,
+  };
+  await Promise.all([
+    getWelcomeStatus()
+      .then((value) => {
+        status = value;
+      })
+      .catch((err) => {
+        // One display and something to move is the modest guess: it teaches the
+        // steps that always exist rather than promising a second screen.
+        console.error("could not read the welcome status", err);
+      }),
+    getHotkeyStatus()
+      .then((value) => {
+        hotkeyStatus = value;
+      })
+      .catch((err) => {
+        console.error("could not read the hotkey status", err);
+      }),
+  ]);
 
   renderStage(status.screenCount);
   walk.screenCount = Math.max(status.screenCount, 1);
@@ -1028,7 +1438,15 @@ export async function bootWelcome(): Promise<void> {
     Math.max(status.currentScreen, 0),
     walk.screenCount - 1,
   );
-  walk.slides = buildSlides(cfg, walk.screenCount, walk.currentScreen);
+  // On macOS, Carbon hotkeys compose without a keyboard hook; on Windows,
+  // `sync_composer` disables composition whenever no hook is installed.
+  const compositionLive = mac || hotkeyStatus.hookInstalled;
+  walk.slides = buildSlides(
+    cfg,
+    walk.screenCount,
+    walk.currentScreen,
+    compositionLive,
+  );
   renderDeck();
   // Start the pane on the display the window really is on. The miniatures run
   // left to right, and the main display is often not the leftmost one, so

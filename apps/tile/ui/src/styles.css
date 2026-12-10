@@ -622,16 +622,6 @@ html[data-os="win"] .sheet-group__label {
   font-weight: 600;
 }
 
-.status-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-}
-
 /* ==========================================================================
  * Shortcuts — Recessed Modifier Tracks, Lock Dot & Frosted Glass Arrows
  * ========================================================================== */
@@ -839,13 +829,6 @@ html[data-os="win"] .arrows-fixed {
   cursor: pointer;
 }
 
-.check-inline--dim {
-  font-size: 12px;
-  font-weight: 450;
-  color: var(--ink-2);
-  gap: 7px;
-}
-
 .size-pills {
   margin: 0;
   padding: 0;
@@ -1037,16 +1020,6 @@ html[data-os="win"] .edges-pill {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
   border-radius: 4px;
-}
-
-.sheet-subchecks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 18px;
-  margin-top: 9px;
-  padding-top: 8px;
-  border-top: 1px solid var(--hairline);
 }
 
 /* ==========================================================================
@@ -1681,8 +1654,10 @@ html[data-os="win"] .stage__pane {
 
 .slide__keys {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 6px;
   margin: 0;
 }
 

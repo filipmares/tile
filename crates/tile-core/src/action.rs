@@ -507,7 +507,7 @@ impl From<ActionTarget> for ActionRequest {
 /// 1 lies against the screen and receives a screen-edge gap; any other edge is
 /// shared with a neighbour and receives half the window gap, so two adjacent
 /// cells are separated by exactly one window gap.
-fn grid(area: Rect, gaps: &Gaps, main_screen: bool, cols: (f64, f64), rows: (f64, f64)) -> Rect {
+fn grid(area: Rect, gaps: &Gaps, _main_screen: bool, cols: (f64, f64), rows: (f64, f64)) -> Rect {
     let (c0, c1) = cols;
     let (r0, r1) = rows;
     let raw = Rect::new(
@@ -522,7 +522,7 @@ fn grid(area: Rect, gaps: &Gaps, main_screen: bool, cols: (f64, f64), rows: (f64
         top: r0 != 0.0,
         bottom: r1 != 1.0,
     };
-    gaps.apply(raw, shared, main_screen)
+    gaps.apply(raw, shared)
 }
 
 /// Error returned when parsing an unknown action identifier.
@@ -587,8 +587,6 @@ mod tests {
             edge_right: 20.0,
             edge_top: 10.0,
             edge_bottom: 10.0,
-            skip_top_edge: false,
-            main_screen_only: false,
         };
         let left = WindowAction::LeftHalf
             .target_rect(AREA, &gaps, true)
@@ -599,32 +597,6 @@ mod tests {
         assert_eq!(left.x, 20.0);
         assert_eq!(right.x - left.max_x(), 12.0);
         assert_eq!(AREA.max_x() - right.max_x(), 20.0);
-    }
-
-    #[test]
-    fn skip_top_edge_and_main_screen_only_apply_per_edge() {
-        let gaps = Gaps {
-            window: 10.0,
-            edge_top: 16.0,
-            edge_bottom: 16.0,
-            edge_left: 16.0,
-            edge_right: 16.0,
-            skip_top_edge: true,
-            main_screen_only: true,
-        };
-        let main = WindowAction::LeftHalf
-            .target_rect(AREA, &gaps, true)
-            .unwrap();
-        assert_eq!(main.y, 0.0);
-        assert_eq!(main.x, 16.0);
-
-        let secondary = WindowAction::LeftHalf
-            .target_rect(AREA, &gaps, false)
-            .unwrap();
-        assert_eq!(secondary.x, 0.0);
-        assert_eq!(secondary.y, 0.0);
-        // Shared edge still keeps half the window gap on secondary screens.
-        assert_eq!(secondary.width, 960.0 - 5.0);
     }
 
     #[test]

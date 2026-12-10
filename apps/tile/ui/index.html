@@ -106,7 +106,7 @@
                 hidden
               ></p>
               <div class="slide__actions">
-                <!-- The deck taught four shortcuts with keycaps; the fifth step
+                <!-- The deck taught its steps with keycaps; the closing step
                      is not going to be the one that goes silent about its key.
                      The glyph sits inside the button because the button is
                      already the thing Return presses. -->
@@ -307,15 +307,6 @@
       <section class="sheet-group" aria-labelledby="shortcuts-heading">
         <div class="sheet-group__head">
           <h2 id="shortcuts-heading" class="sheet-group__label">Shortcuts</h2>
-          <span
-            class="status-chip"
-            id="shortcuts-status"
-            aria-live="polite"
-            hidden
-          >
-            <span class="led led--emerald" id="shortcuts-status-led" aria-hidden="true"></span>
-            <span class="status-chip__text" id="shortcuts-status-text"></span>
-          </span>
         </div>
         <div class="inset-pane">
           <p
@@ -441,28 +432,6 @@
                 </label>
               </div>
             </fieldset>
-          </div>
-          <div class="sheet-subchecks">
-            <label class="check-inline check-inline--dim" for="gap-skip-top">
-              <input
-                type="checkbox"
-                role="switch"
-                class="toggle-switch toggle-switch--sm"
-                id="gap-skip-top"
-                name="gap-skip-top"
-              />
-              <span>Skip top edge</span>
-            </label>
-            <label class="check-inline check-inline--dim" for="gap-main-only">
-              <input
-                type="checkbox"
-                role="switch"
-                class="toggle-switch toggle-switch--sm"
-                id="gap-main-only"
-                name="gap-main-only"
-              />
-              <span>Main display only</span>
-            </label>
           </div>
           <p class="field__error" id="gaps-error" role="alert" hidden></p>
         </div>

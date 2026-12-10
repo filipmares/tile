@@ -21,68 +21,112 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = __dirname;
+const ICON_SVG_PATH = path.resolve(
+  __dirname,
+  "..",
+  "..",
+  "apps",
+  "tile",
+  "icons",
+  "source",
+  "icon.svg"
+);
 
 const FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 /**
- * Exact tokens from DESIGN.md and apps/tile/ui/src/styles.css.
- * color-mix() values are precomputed in sRGB so SVGs render identically everywhere.
+ * Calm monochrome surfaces, borders, text inks, and active accent tokens
+ * synced with apps/tile/ui/src/styles.css (warm paper Light / obsidian Dark).
+ * Alpha composites and color-mix() tints are precomputed in sRGB so SVGs
+ * render identically everywhere.
  */
 const THEMES = {
   light: {
-    bg: "#f7f8fa",
+    bg: "#e8e7e3",
     surface: "#ffffff",
-    surface2: "#f1f3f6",
-    border: "#dfe3e8",
-    text: "#1f2937",
-    textDim: "#667085",
-    accent: "#2563eb",
+    surface2: "#f1f0ec",
+    border: "#dad9d3",
+    text: "#181d16",
+    textDim: "#525750",
+    accent: "#007aff",
     accentText: "#ffffff",
-    accentTextOnTint: "#2563eb",
-    accentSoftBg: "#e8effd",
-    accentSoftBorder: "#8ba9e9",
-    paneFill: "#d3e0fb",
-    paneBorder: "#8ba9e9",
-    paneBar: "#a3bdf7",
-    paneBarBorder: "#9eb6e9",
-    paneLabelColor: "#1d4ed8",
-    ghostStroke: "#667085",
+    accentTextOnTint: "#0062cc",
+    accentSoftBg: "#e8f3ff",
+    accentSoftBorder: "#1a7ef0",
+    paneFill: "#d6eaff",
+    paneBorder: "#1a7ef0",
+    paneBar: "#b3d7ff",
+    paneBarBorder: "#6bb0ff",
+    paneLabelColor: "#0059b8",
+    ghostStroke: "#525750",
     ghostOpacity: 0.55,
-    keyBottom: "#cfd5de",
-    keyActiveBottom: "#1d4ed8",
-    shadowFloating: "0 7px 14px -6px rgb(0 0 0 / 55%)",
-    shadowSnapped: "0 2px 4px -2px rgb(0 0 0 / 40%)",
+    keyBottom: "#cac8c1",
+    keyActiveBottom: "#005ec4",
     svgFloatShadowOpacity: 0.28,
     svgSnapShadowOpacity: 0.14,
   },
   dark: {
-    bg: "#17191c",
-    surface: "#22262b",
-    surface2: "#2b3036",
-    border: "#3a414a",
-    text: "#f3f4f6",
-    textDim: "#a8b0bb",
-    accent: "#3b82f6",
+    bg: "#0e1014",
+    surface: "#15181e",
+    surface2: "#1f232c",
+    border: "#2e3440",
+    text: "#f2f4f7",
+    textDim: "#a0a7b4",
+    accent: "#0a84ff",
     accentText: "#ffffff",
-    accentTextOnTint: "#60a5fa",
-    accentSoftBg: "#25344d",
-    accentSoftBorder: "#3b82f6",
-    paneFill: "#273854",
-    paneBorder: "#3a5e97",
-    paneBar: "#2d4d80",
-    paneBarBorder: "#3a5886",
-    paneLabelColor: "#93c5fd",
-    ghostStroke: "#a8b0bb",
+    accentTextOnTint: "#58acff",
+    accentSoftBg: "#132942",
+    accentSoftBorder: "#2588ef",
+    paneFill: "#133050",
+    paneBorder: "#2588ef",
+    paneBar: "#174373",
+    paneBarBorder: "#225ca4",
+    paneLabelColor: "#7dc0ff",
+    ghostStroke: "#a0a7b4",
     ghostOpacity: 0.55,
-    keyBottom: "#181b1f",
-    keyActiveBottom: "#2563eb",
-    shadowFloating: "0 7px 14px -6px rgb(0 0 0 / 65%)",
-    shadowSnapped: "0 2px 4px -2px rgb(0 0 0 / 45%)",
-    svgFloatShadowOpacity: 0.42,
-    svgSnapShadowOpacity: 0.22,
+    keyBottom: "#0c0e12",
+    keyActiveBottom: "#0066d6",
+    svgFloatShadowOpacity: 0.44,
+    svgSnapShadowOpacity: 0.24,
   },
 };
+
+/**
+ * Loads the canonical Morning Peach Prism SVG from apps/tile/icons/source/icon.svg,
+ * prefixes internal IDs and references so inline copies cannot collide, and sets
+ * explicit pixel dimensions for the hero header lockup.
+ */
+function loadBrandIconSvg(size, idPrefix) {
+  if (!fs.existsSync(ICON_SVG_PATH)) {
+    throw new Error(`Canonical icon SVG not found at ${ICON_SVG_PATH}`);
+  }
+  let svg = fs.readFileSync(ICON_SVG_PATH, "utf8").trim();
+  svg = svg.replace(/^<\?xml[^>]*\?>\s*/i, "");
+
+  const ids = new Set();
+  svg = svg.replace(/\bid="([^"]+)"/g, (_, id) => {
+    ids.add(id);
+    return `id="${idPrefix}-${id}"`;
+  });
+  if (ids.size > 0) {
+    svg = svg.replace(/url\(#([^)]+)\)/g, (match, id) =>
+      ids.has(id) ? `url(#${idPrefix}-${id})` : match
+    );
+    svg = svg.replace(
+      /(\b(?:xlink:)?href=")#([^"]+)"/g,
+      (match, attr, id) => (ids.has(id) ? `${attr}#${idPrefix}-${id}"` : match)
+    );
+  }
+
+  svg = svg.replace(/<svg\b([^>]*)>/, (_, attrs) => {
+    const cleaned = attrs
+      .replace(/\s+(?:width|height|class|aria-hidden)="[^"]*"/g, "")
+      .trim();
+    return `<svg ${cleaned} width="${size}" height="${size}" class="brand-icon" aria-hidden="true">`;
+  });
+  return svg;
+}
 
 function esc(str) {
   return String(str)
@@ -1155,6 +1199,11 @@ function buildHeroFrames() {
 
 function buildHeroHtml(themeName) {
   const t = THEMES[themeName];
+  const brandIcon = loadBrandIconSvg(20, `hero-${themeName}-icon`);
+  const iconShadow =
+    themeName === "dark"
+      ? "drop-shadow(0 1px 3px rgba(0, 0, 0, 0.48))"
+      : "drop-shadow(0 1px 2px rgba(58, 16, 102, 0.22))";
   return `<!doctype html>
 <html>
 <head>
@@ -1193,6 +1242,11 @@ function buildHeroHtml(themeName) {
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .brand-icon {
+    display: block;
+    flex-shrink: 0;
+    filter: ${iconShadow};
   }
   .brand-name {
     font-size: 13.5px;
@@ -1419,12 +1473,7 @@ function buildHeroHtml(themeName) {
   <div class="card">
     <div class="header">
       <div class="brand">
-        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="0" y="0" width="24" height="24" rx="5.5" fill="${t.accent}"/>
-          <rect x="4.8" y="4.8" width="6.6" height="14.4" fill="#ffffff"/>
-          <rect x="12.6" y="4.8" width="6.6" height="6.6" fill="#ffffff"/>
-          <rect x="12.6" y="12.6" width="6.6" height="6.6" fill="#ffffff"/>
-        </svg>
+        ${brandIcon}
         <span class="brand-name">Tile</span>
         <span class="brand-sep">·</span>
         <span class="brand-sub">Default keyboard loop</span>
@@ -1579,11 +1628,38 @@ function findChrome() {
 }
 
 function findImg2Webp() {
-  return findBinary("TILE_IMG2WEBP", [
+  const found = findBinary("TILE_IMG2WEBP", [
     "img2webp",
     "/opt/homebrew/bin/img2webp",
     "/usr/local/bin/img2webp",
   ]);
+  if (found) return found;
+
+  if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+    const wingetRoot = path.join(process.env.LOCALAPPDATA, "Microsoft", "WinGet");
+    const fallbacks = [path.join(wingetRoot, "Links", "img2webp.exe")];
+    const pkgDir = path.join(wingetRoot, "Packages");
+    try {
+      for (const pkg of fs.readdirSync(pkgDir, { withFileTypes: true })) {
+        if (!pkg.isDirectory() || !pkg.name.startsWith("Google.Libwebp")) continue;
+        const pkgPath = path.join(pkgDir, pkg.name);
+        try {
+          for (const sub of fs.readdirSync(pkgPath, { withFileTypes: true })) {
+            if (sub.isDirectory()) {
+              fallbacks.push(path.join(pkgPath, sub.name, "bin", "img2webp.exe"));
+            }
+          }
+        } catch {
+          // ignore unreadable package subdirectories
+        }
+      }
+    } catch {
+      // ignore missing or unreadable WinGet Packages directory
+    }
+    return fallbacks.find((p) => fs.existsSync(p)) ?? null;
+  }
+
+  return null;
 }
 
 class CdpSession {
