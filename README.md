@@ -23,7 +23,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.webp">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.webp">
-  <img alt="Animated demo of Tile's default keyboard loop: hold the base modifier (Control+Option on macOS, Win on Windows) and press Left three times to cycle half, two thirds, and third, press Up while still holding to compose a top-left third corner, press Up again to push past into Maximize, then press Down to restore the floating window." src="docs/assets/hero-light.webp" width="840">
+  <img alt="Animated demo of Tile's default keyboard loop: hold the base modifier (Control+Option on macOS, Win on Windows) and press Left three times to cycle two thirds, half, and third, press Up while still holding to compose a top-left third corner, press Up again to push past into Maximize, then press Down to restore the floating window." src="docs/assets/hero-light.webp" width="840">
 </picture>
 
 </div>
@@ -60,8 +60,8 @@ Hold **`Base`** and press:
 
 | Keys | Action |
 | --- | --- |
-| <kbd>←</kbd> <kbd>→</kbd> | **Left / Right** — press repeatedly to cycle `½ → ⅔ → ⅓` |
-| <kbd>↑</kbd> | **Maximize** — keep holding and press <kbd>↑</kbd> again for **Center Column** (`½ → ⅔ → ⅓ → Maximize`) |
+| <kbd>←</kbd> <kbd>→</kbd> | **Left / Right** — press repeatedly to cycle `⅔ → ½ → ⅓` |
+| <kbd>↑</kbd> | **Maximize** — keep holding and press <kbd>↑</kbd> again for **Center Column** (`⅔ → ½ → ⅓ → Maximize`) |
 | <kbd>↓</kbd> | **Restore** window to its pre-Tile size and position |
 | <kbd>←</kbd> / <kbd>→</kbd> then <kbd>↑</kbd> / <kbd>↓</kbd> | **Corner** — snap to top or bottom corner at the current width while keeping **`Base`** held |
 
@@ -75,13 +75,13 @@ Every action is also clickable from the **menu bar / system tray** menu (`Left`,
 
 ### Repeat to cycle sizes
 
-Pressing <kbd>←</kbd>, <kbd>→</kbd>, or a composed corner again steps through your enabled widths (`½ → ⅔ → ⅓` by default, with `¼` and `¾` optional in Settings). The cycle resets as soon as you switch windows, run a different action, or move the window yourself — and pressing **`Base`** + <kbd>↓</kbd> on a fresh hold always restores to where the window lived **before** Tile touched it (while keeping **`Base`** held after <kbd>←</kbd>/<kbd>→</kbd> steps vertically through corners instead).
+Pressing <kbd>←</kbd>, <kbd>→</kbd>, or a composed corner again steps through your enabled widths (`⅔ → ½ → ⅓` by default, with `¾` and `¼` optional in Settings). The cycle resets as soon as you switch windows, run a different action, or move the window yourself — and pressing **`Base`** + <kbd>↓</kbd> on a fresh hold always restores to where the window lived **before** Tile touched it (while keeping **`Base`** held after <kbd>←</kbd>/<kbd>→</kbd> steps vertically through corners instead).
 
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/size-cycle-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/size-cycle-light.svg">
-  <img alt="Size cycling diagram: repeating Left or Right arrow cycles a side pane through half, two thirds, and third before repeating; continuing to press Up while holding the base modifier steps from Maximize through a centered column at half, two thirds, and third before looping back to Maximize." src="docs/assets/size-cycle-light.svg" width="840">
+  <img alt="Size cycling diagram: repeating Left or Right arrow cycles a side pane through two thirds, half, and third before repeating; continuing to press Up while holding the base modifier steps from Maximize through a centered column at two thirds, half, and third before looping back to Maximize." src="docs/assets/size-cycle-light.svg" width="840">
 </picture>
 </div>
 
@@ -90,7 +90,7 @@ Pressing <kbd>←</kbd>, <kbd>→</kbd>, or a composed corner again steps throug
 Corners are composed in one hold instead of requiring extra bindings. Hold **`Base`**, press <kbd>←</kbd> or <kbd>→</kbd> to pick a side and width, then press <kbd>↑</kbd> or <kbd>↓</kbd> to step along `Top ↔ Full ↔ Bottom`. While still holding **`Base`**:
 
 - Pressing the **same side** cycles corner width; pressing the **opposite side** snaps full-height to the other side.
-- Pushing <kbd>↑</kbd> past a top corner maximizes and enters the **Center Column** loop (`Maximize → ½ → ⅔ → ⅓`).
+- Pushing <kbd>↑</kbd> past a top corner maximizes and enters the **Center Column** loop (`Maximize → ⅔ → ½ → ⅓`).
 - Pushing <kbd>↓</kbd> past a bottom corner restores the window and ends composition.
 
 <div align="center">
@@ -120,7 +120,7 @@ Everything lives in one compact sheet — no nested tabs:
 | Section | What you can configure |
 | --- | --- |
 | **Shortcuts** | Toggle modifier keys for **Move & size** and **Switch display** (paired with `← ↑ ↓ →`). Live status dot reports shortcut readiness. |
-| **Repeat press** | Toggle **Cycle window widths** and enable any subset of `½`, `⅔`, `¾`, `¼`, `⅓`. |
+| **Repeat press** | Toggle **Cycle window widths** and enable any subset of `¾`, `⅔`, `½`, `⅓`, `¼`. |
 | **Spacing** | **Between** window gap and independent `T / B / L / R` screen-edge gaps (`pt` on macOS, `px` on Windows), plus **Skip top edge** and **Main display only**. |
 | **System** | **Animate snaps** (refresh-paced ease-out, `40–1000 ms`, default `250 ms` macOS / `220 ms` Windows; redirects mid-flight) and **Launch Tile at login** / **Start with Windows**. |
 

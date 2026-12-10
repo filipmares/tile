@@ -36,7 +36,7 @@ import {
 /** User-facing copy for the welcome deck. */
 const STRINGS = {
   snapLeft: "Snap the window left.",
-  snapLeftDetail: "It takes the left half of whichever display it is on.",
+  snapLeftDetail: "It snaps to the left side of whichever display it is on.",
   snapRight: "Now send it right.",
   snapRightDetail:
     "The same chord, the other arrow. That is the whole pattern.",
@@ -634,6 +634,12 @@ function satisfies(slide: Slide, event: ActionPerformed): boolean {
   return event.moved;
 }
 
+/** Width fraction a fresh cycling placement lands on (largest enabled size, or ½ when off). */
+function firstCycleFraction(): number {
+  const first = walk.cycles ? walk.cycleSizes[0] : undefined;
+  return first ? CYCLE_FRACTIONS[first] : 0.5;
+}
+
 /**
  * Where the current slide's shortcut would put the window, using the engine's
  * directional destinations and the same shapes and cycle order.
@@ -649,7 +655,7 @@ function ghostFrame(): PaneFrame | null {
 
   if (slide.id === "corner") {
     let corner = slide.defaultCorner ?? "top-right";
-    let width = 0.5;
+    let width = firstCycleFraction();
     if (
       walk.lastAction === "left-half" ||
       walk.lastAction === "bottom-left" ||
@@ -684,35 +690,22 @@ function ghostFrame(): PaneFrame | null {
   const shape = PANE_SHAPES[action];
   if (!shape) return null;
 
-  if (slide.id === "center" && slide.composedCenter) {
-    const first = walk.cycles ? walk.cycleSizes[0] : undefined;
-    const width = first ? CYCLE_FRACTIONS[first] : 0.5;
-    return { screen: walk.pane.screen, ...shape(width) };
-  }
-
   if (slide.id === "cycle") {
     const sizes = walk.cycleSizes;
     if (sizes.length === 0) return null;
     // Only a repeat advances the cycle. If anything else moved the window
     // since — including a press this slide turned down — the engine starts the
-    // cycle from a half again, and the promise has to say so rather than
-    // pointing at a size the next press will not produce.
+    // cycle from the first enabled size again.
     if (walk.lastAction !== action) {
-      return { screen: walk.pane.screen, ...shape(0.5) };
+      return { screen: walk.pane.screen, ...shape(firstCycleFraction()) };
     }
-    // `sizeIndex` is -1 when the window sits at a half the configured cycle
-    // does not contain, and that is a real position rather than a missing one:
-    // the engine recovers its step from geometry, matches nothing, and starts
-    // from the first configured size. `(-1 + 1) % len` is 0, so the line below
-    // already promises exactly that — returning early here instead would blank
-    // the outline for anyone whose cycle omits a half.
     const next = sizes[(walk.sizeIndex + 1) % sizes.length];
     if (!next) return null;
     return { screen: walk.pane.screen, ...shape(CYCLE_FRACTIONS[next]) };
   }
 
-  // A first press is always a half, whatever the cycle is configured to do.
-  return { screen: walk.pane.screen, ...shape(0.5) };
+  const width = CYCLING_ACTIONS.includes(action) ? firstCycleFraction() : 0.5;
+  return { screen: walk.pane.screen, ...shape(width) };
 }
 
 /** Draws — or hides — the outline showing where the next press will land. */
@@ -777,23 +770,17 @@ function reflectOnStage(event: ActionPerformed, place: boolean): void {
   if (composed && action !== "center-half") {
     // Side <-> corner vertical step preserves the current snapped width and cycle step.
     fraction = walk.lastWidth;
-  } else if (action === "center-half" && composed) {
-    // Vertical center starts at the first configured cycle size (when cycling is on),
-    // then walks remaining sizes on repeat.
-    if (repeat && cycles) {
-      walk.sizeIndex = (walk.sizeIndex + 1) % walk.cycleSizes.length;
-    } else {
-      walk.sizeIndex = walk.cycles ? 0 : walk.cycleSizes.indexOf("one-half");
-    }
-    const size = walk.cycleSizes[walk.sizeIndex];
-    fraction = walk.cycles && size ? CYCLE_FRACTIONS[size] : 0.5;
   } else if (repeat && cycles) {
     walk.sizeIndex = (walk.sizeIndex + 1) % walk.cycleSizes.length;
     const size = walk.cycleSizes[walk.sizeIndex];
     fraction = size ? CYCLE_FRACTIONS[size] : 0.5;
+  } else if (cycles) {
+    // A fresh side or center-half starts at the first configured cycle size.
+    walk.sizeIndex = 0;
+    fraction = firstCycleFraction();
   } else {
-    // A fresh side, direct center-half, maximize, or restore starts from a half.
-    walk.sizeIndex = walk.cycleSizes.indexOf("one-half");
+    // Maximize, restore, or a non-cycling snap resets cycle tracking and falls back to ½.
+    walk.sizeIndex = -1;
     fraction = 0.5;
   }
 

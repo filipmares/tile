@@ -14,7 +14,7 @@
 //!   - While in a corner, pressing that side's key cycles the corner's width;
 //!     pressing the opposite side key resets to a fresh full-height placement on
 //!     the opposite side.
-//! - **Vertical center axis (`Maximize → Center ½ → ⅔ → ⅓ → Maximize`)**:
+//! - **Vertical center axis (`Maximize → Center ⅔ → ½ → ⅓ → Maximize`)**:
 //!   - A fresh hold of `Maximize` always executes plain `Maximize`.
 //!   - Pressing `Maximize` again in the same hold steps into `CenterHalf` at
 //!     the first configured cycle size (or ½ when cycling is disabled), then

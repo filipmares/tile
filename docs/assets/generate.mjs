@@ -420,22 +420,22 @@ function renderSizeCycleSvg(themeName) {
 
   const sideSteps = [
     {
-      pane: { x: 0, y: 0, w: 0.5, h: 1 },
-      ghost: { x: 0, y: 0, w: 2 / 3, h: 1 },
-      frac: "½",
-      label: "Half",
-    },
-    {
       pane: { x: 0, y: 0, w: 2 / 3, h: 1 },
-      ghost: { x: 0, y: 0, w: 1 / 3, h: 1 },
+      ghost: { x: 0, y: 0, w: 0.5, h: 1 },
       frac: "⅔",
       label: "Two thirds",
     },
     {
+      pane: { x: 0, y: 0, w: 0.5, h: 1 },
+      ghost: { x: 0, y: 0, w: 1 / 3, h: 1 },
+      frac: "½",
+      label: "Half",
+    },
+    {
       pane: { x: 0, y: 0, w: 1 / 3, h: 1 },
-      ghost: { x: 0, y: 0, w: 0.5, h: 1 },
+      ghost: { x: 0, y: 0, w: 2 / 3, h: 1 },
       frac: "⅓",
-      label: "Third  ·  ↻ ½",
+      label: "Third  ·  ↻ ⅔",
     },
   ];
 
@@ -490,16 +490,16 @@ function renderSizeCycleSvg(themeName) {
 
   const centerSteps = [
     {
-      pane: { x: 0.25, y: 0, w: 0.5, h: 1 },
-      ghost: { x: 1 / 6, y: 0, w: 2 / 3, h: 1 },
-      frac: "½",
-      label: "Center half",
-    },
-    {
       pane: { x: 1 / 6, y: 0, w: 2 / 3, h: 1 },
-      ghost: { x: 1 / 3, y: 0, w: 1 / 3, h: 1 },
+      ghost: { x: 0.25, y: 0, w: 0.5, h: 1 },
       frac: "⅔",
       label: "Center two thirds",
+    },
+    {
+      pane: { x: 0.25, y: 0, w: 0.5, h: 1 },
+      ghost: { x: 1 / 3, y: 0, w: 1 / 3, h: 1 },
+      frac: "½",
+      label: "Center half",
     },
     {
       pane: { x: 1 / 3, y: 0, w: 1 / 3, h: 1 },
@@ -553,7 +553,7 @@ function renderSizeCycleSvg(themeName) {
     W,
     H,
     "Tile size cycling diagram",
-    "Repeating left or right arrow cycles a side pane through half, two thirds, and third, then repeats. Keeping the base modifier held after Maximize and pressing Up cycles a full-height centered column through the same widths before looping back to Maximize.",
+    "Repeating left or right arrow cycles a side pane through two thirds, half, and third, then repeats. Keeping the base modifier held after Maximize and pressing Up cycles a full-height centered column through the same widths before looping back to Maximize.",
     defs.join("\n"),
     body.join("\n")
   );
@@ -711,12 +711,12 @@ function renderCornerCompositionSvg(themeName) {
     body.push(keycap(24, y0 + 22, 26, 22, "←", t, { active: true, fontSize: 11.5, radius: 5 }));
     body.push(
       `  <text x="58" y="${y0 + 37}" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.text}">Same side</text>`,
-      `  <text x="58" y="${y0 + 52}" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.textDim}">cycles corner width (½ · ⅔ · ⅓)</text>`
+      `  <text x="58" y="${y0 + 52}" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.textDim}">cycles corner width (⅔ · ½ · ⅓)</text>`
     );
     body.push(keycap(24, y0 + 62, 26, 22, "→", t, { fontSize: 11.5, radius: 5 }));
     body.push(
       `  <text x="58" y="${y0 + 77}" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.text}">Opposite side</text>`,
-      `  <text x="58" y="${y0 + 92}" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.textDim}">resets to full right half</text>`
+      `  <text x="58" y="${y0 + 92}" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.textDim}">resets to full right side</text>`
     );
     // Subtle dotted link toward Top corner
     body.push(
@@ -802,7 +802,7 @@ function renderCornerCompositionSvg(themeName) {
     W,
     H,
     "Tile corner composition state diagram",
-    "Keep the base modifier held after pressing left or right arrow. Up and down step between Top corner, Full height, and Bottom corner while preserving width. Same side arrow cycles corner width, opposite arrow resets to the opposite full half, pushing past top maximizes and continues into Center Column on further Up presses, and pushing past bottom restores and ends composition.",
+    "Keep the base modifier held after pressing left or right arrow. Up and down step between Top corner, Full height, and Bottom corner while preserving width. Same side arrow cycles corner width, opposite arrow resets to the opposite full side, pushing past top maximizes and continues into Center Column on further Up presses, and pushing past bottom restores and ends composition.",
     defs.join("\n"),
     body.join("\n")
   );
@@ -1092,7 +1092,7 @@ function buildHeroFrames() {
   frames.push({
     duration: 620,
     pane: RECTS.floating,
-    ghost: RECTS.leftHalf,
+    ghost: RECTS.leftTwoThirds,
     ghostOpacity: 1,
     floatMix: 1,
     activeKey: null,
@@ -1102,39 +1102,39 @@ function buildHeroFrames() {
     subtitle: "Hold the modifier and press an arrow to tile",
   });
 
-  // Beat 1: Left 1/2 (modifier pressed & held)
+  // Beat 1: Left 2/3 (modifier pressed & held)
   pushGlide({
     from: RECTS.floating,
-    to: RECTS.leftHalf,
-    ghost: RECTS.leftTwoThirds,
+    to: RECTS.leftTwoThirds,
+    ghost: RECTS.leftHalf,
     fromFloat: 1,
     toFloat: 0,
     activeKey: "left",
     modHeld: true,
     stepIdx: 0,
-    title: "Left half",
+    title: "Left two thirds",
     subtitle: "Press ← to snap left",
     holdMs: 620,
   });
 
-  // Beat 2: Left 2/3 (modifier still held)
+  // Beat 2: Left 1/2 (modifier still held)
   pushGlide({
-    from: RECTS.leftHalf,
-    to: RECTS.leftTwoThirds,
+    from: RECTS.leftTwoThirds,
+    to: RECTS.leftHalf,
     ghost: RECTS.leftThird,
     fromFloat: 0,
     toFloat: 0,
     activeKey: "left",
     modHeld: true,
     stepIdx: 1,
-    title: "Left two thirds",
+    title: "Left half",
     subtitle: "Press ← again to cycle width",
     holdMs: 580,
   });
 
   // Beat 3: Left 1/3 (modifier still held)
   pushGlide({
-    from: RECTS.leftTwoThirds,
+    from: RECTS.leftHalf,
     to: RECTS.leftThird,
     ghost: RECTS.topLeftThird,
     fromFloat: 0,
@@ -1182,7 +1182,7 @@ function buildHeroFrames() {
   pushGlide({
     from: RECTS.maximize,
     to: RECTS.floating,
-    ghost: RECTS.leftHalf,
+    ghost: RECTS.leftTwoThirds,
     fromFloat: 0,
     toFloat: 1,
     activeKey: "down",
@@ -1517,9 +1517,9 @@ function buildHeroHtml(themeName) {
           </div>
         </div>
         <div class="rail" id="rail">
-          <span class="rail-item" data-idx="0">½</span>
+          <span class="rail-item" data-idx="0">⅔</span>
           <span class="rail-dot">·</span>
-          <span class="rail-item" data-idx="1">⅔</span>
+          <span class="rail-item" data-idx="1">½</span>
           <span class="rail-dot">·</span>
           <span class="rail-item" data-idx="2">⅓</span>
           <span class="rail-dot">·</span>

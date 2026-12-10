@@ -420,7 +420,7 @@ pub struct ActionRequest {
     /// is unavailable.
     pub hold: Option<u64>,
     /// Set by [`crate::CornerComposer`] when `Maximize` stepped into the
-    /// vertical-center axis (`Maximize → Center ½ → ⅔ → ⅓ → Maximize`).
+    /// vertical-center axis (`Maximize → Center ⅔ → ½ → ⅓ → Maximize`).
     pub vertical_center: Option<VerticalCenterStep>,
 }
 
