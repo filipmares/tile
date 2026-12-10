@@ -9,9 +9,10 @@ marked `latest`.
 
 Updater signing is mandatory on both platforms. macOS Developer ID signing and
 notarization are also mandatory because replacing the app with an unsigned or
-differently signed build invalidates its Accessibility grant. Windows
-Authenticode signing remains opt-in; unsigned Windows builds still publish with
-an "Unknown publisher" warning.
+differently signed build invalidates its Accessibility grant. Windows releases
+are Authenticode-signed when all six Azure signing secrets are present; if any
+are missing, the workflow still publishes unsigned builds and says so in the
+release notes.
 
 - [Cutting a release](#cutting-a-release)
 - [One-time updater signing setup](#one-time-updater-signing-setup)
@@ -187,20 +188,19 @@ expiry keep working, but new builds need a fresh certificate.
 ## One-time Windows signing setup
 
 > [!NOTE]
-> **Status: not enabled.** Windows releases currently ship unsigned. That is a
-> supported state, not a broken one — the build succeeds, the release notes say
-> the installer is unsigned, and the signature assertions are skipped rather than
-> passing vacuously. The cost is an "Unknown publisher" SmartScreen warning and
-> more exposure to Defender false positives: 0.9.0 was quarantined as
-> `Behavior:Win32/Persistence.A!ml` for registering itself to run at login.
+> **Status: enabled.** The
+> [v0.11.2](https://github.com/filipmares/tile/releases/tag/v0.11.2) Windows
+> release is Authenticode-signed.
+> SmartScreen may still warn while the certificate builds reputation. If any
+> signing secret is missing, the workflow publishes an unsigned build, says so
+> in the release notes, and skips signature assertions.
 
 Windows builds are signed with
 [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/)
 (formerly Trusted Signing), tracked in
-[#133](https://github.com/filipmares/tile/issues/133). It needs no hardware
-token, so it works unattended in CI, and the workflow is already wired for it:
-adding the six `AZURE_*` secrets turns signing on with no code change, and
-removing any one of them turns it off again.
+[#155](https://github.com/filipmares/tile/issues/155). It needs no hardware
+token, so it works unattended in CI: all six `AZURE_*` secrets enable signing,
+and removing any one of them turns it off again.
 
 ### Before you start
 
@@ -343,8 +343,7 @@ Get-ChildItem tile-signed-installer -Filter *.exe |
 
 Run the marked installer from Explorer and confirm the security prompt names
 your validated identity rather than "Unknown publisher". Then cut the next
-release as usual. Once a signed release has shipped, remove the "unsigned"
-caveats from `README.md` and `PRODUCT.md`.
+release as usual.
 
 ### Turning signing off
 

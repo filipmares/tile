@@ -113,10 +113,11 @@ separate keys.
   and `default_keys`), the single source of truth for defaults.
 - `GLOSSARY.md` and `docs/adr/0001-minimal-keymap-and-size-cycling.md` — the
   shared domain language and the decision record for the minimal keymap.
-- GitHub Releases carry a signed and notarized macOS `.dmg` and an **unsigned**
-  per-user Windows NSIS installer, so SmartScreen warns on first run. Windows
-  signing (Azure Artifact Signing) is wired into the release workflow but stays
-  off until its secrets are provisioned; see `docs/RELEASING.md`.
+- GitHub Releases carry a signed and notarized macOS `.dmg` and a per-user
+  Windows NSIS installer. Windows signing uses Azure Artifact Signing, and
+  v0.11.2 is Authenticode-signed. SmartScreen may still warn while the
+  certificate builds reputation; see `docs/RELEASING.md` for the unsigned
+  fallback.
 - `CONTRIBUTING.md`, `docs/RELEASING.md`, and a thorough CI workflow.
 - **No** testimonials, user counts, benchmarks, press, pricing or case studies
   exist. Future work must not invent them.

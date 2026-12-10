@@ -41,7 +41,7 @@ Download the latest build from **[Releases](https://github.com/filipmares/tile/r
 | Platform | Package | Notes |
 | --- | --- | --- |
 | **macOS** | Universal `.dmg` (Apple Silicon & Intel) | Open and drag **Tile** into **Applications**. Release builds are signed and notarized. |
-| **Windows** | `Tile_<version>_x64-setup.exe` | Per-user installer (no admin prompt); installs WebView2 if needed. On unsigned builds, choose **More info ▸ Run anyway** if SmartScreen prompts. |
+| **Windows** | `Tile_<version>_x64-setup.exe` | Per-user installer (no admin prompt); installs WebView2 if needed. The v0.11.2 release is Authenticode-signed; SmartScreen may still warn while the certificate builds reputation. |
 
 Tile has no Dock or taskbar icon — look for it in your **menu bar** (macOS) or **system tray** (Windows). First launch opens an interactive welcome guide that walks through each shortcut live (reopen it anytime from the bottom of **Settings…**). **Launch Tile at login** / **Start with Windows** is enabled by default so shortcuts stay ready after a reboot.
 
