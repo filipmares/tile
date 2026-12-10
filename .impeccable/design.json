@@ -354,7 +354,7 @@
       "kind": "custom",
       "refersTo": "inset-pane-mac",
       "description": "6px status dot with color-mix halo reporting live state (emerald active, amber attention, coral error, accent busy with optional pulse, muted idle).",
-      "html": "<span class=\"ds-chip\"><span class=\"ds-led\"></span><span>8 chords active</span></span>",
+      "html": "<span class=\"ds-chip\"><span class=\"ds-led\"></span><span>Up to date</span></span>",
       "css": ".ds-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #525750; font-variant-numeric: tabular-nums; } .ds-led { width: 6px; height: 6px; border-radius: 999px; background: #0f9f6e; box-shadow: 0 0 0 2.5px color-mix(in srgb, #0f9f6e 20%, transparent); } @media (prefers-color-scheme: dark) { .ds-chip { color: #a0a7b4; } .ds-led { background: #34d399; box-shadow: 0 0 0 2.5px color-mix(in srgb, #34d399 20%, transparent); } }"
     },
     {
@@ -376,10 +376,10 @@
   ],
   "narrative": {
     "northStar": "Calm Monochrome Chrome, One Prism Jewel",
-    "overview": "Tile's job is to place windows with zero friction, and its interface's job is to feel like a tactile hardware instrument native to the operating system it runs on. Chrome stays intentionally monochrome and quiet — warm paper and specular white inset panes on macOS Light, deep obsidian on macOS Dark, Mica-tinted surfaces and crisp beveled Fluent 2 controls on Windows 11 — so every window opens cleanly, scans in a glance, and gets out of the way.\n\nAll brand chromaticity lives in a single focal point: the Morning Peach Prism app icon (Porcelain + Ghost, Classic 1/2 + 1/4 + 1/4 continuous superellipse). Everywhere else, colour is strictly functional: native OS accents for active controls and focus rings, plus 6px semantic LED dots for live state. The UI adapts automatically via html[data-os=\"mac\"] / html[data-os=\"win\"] and prefers-color-scheme with no manual theme toggle.\n\nGeometry and feedback are honest. Spacing units display points (pt) on macOS and physical pixels (px) on Windows to match backend-native coordinates, tabular monospace prevents live numbers from jittering, and the Welcome stage mirrors actual monitor layouts and real window placement.",
+    "overview": "Tile's UI is monochrome, tactile, and native to its host OS (html[data-os=\"mac\"] by default; html[data-os=\"win\"] set at boot in apps/tile/ui/src/main.ts), following @media (prefers-color-scheme: dark) automatically with no manual theme toggle. All brand color lives in the Morning Peach Prism app icon; everywhere else, color is strictly functional.",
     "keyCharacteristics": [
-      "Dual-platform native craft via data-os=\"mac\" (specular inset panes, frosted glass caps, pill buttons) and data-os=\"win\" (Fluent 2 Mica gradients, 6px cards, 4px sculpted controls, WinUI 3 hollow-OFF ToggleSwitches).",
-      "Single-jewel brand discipline: Morning Peach Prism carries all brand colour, rendered directly on <img> without CSS corner clipping and grounded by alpha-conforming warm-violet drop shadows.",
+      "Dual-platform native craft via data-os=\"mac\" (specular inset panes, frosted caps, pill buttons) and data-os=\"win\" (Fluent 2 Mica gradients, 6px cards, 4px sculpted controls, WinUI 3 hollow-OFF ToggleSwitches).",
+      "Single-jewel brand discipline: Morning Peach Prism carries all brand color, rendered directly on <img> without CSS corner clipping and grounded by alpha-conforming warm-violet drop shadows.",
       "System-native typography (SF Pro / Segoe UI Variable + tabular monospace) with zero bundled webfonts.",
       "Platform-accurate geometry units: points (pt) on macOS and physical pixels (px) on Windows.",
       "6px semantic LED dots (emerald, amber, coral, accent, muted) with subtle halos for live state.",
@@ -398,40 +398,34 @@
       },
       {
         "name": "The Semantic LED Rule",
-        "body": "Live state uses 6px circular LED dots with subtle color-mix halos (emerald = active, amber = attention/update, coral = error, accent = busy, muted = idle) instead of noisy badges.",
+        "body": "Live state uses 6px circular LED dots with subtle color-mix halos (emerald = active, amber = attention/update, coral = error, accent = busy with .led--pulse, muted = idle) instead of noisy badges.",
         "section": "colors"
       },
       {
         "name": "The System Face Rule",
-        "body": "Never ship a custom webfont. Tile speaks with the operating system's native sans and monospace faces.",
+        "body": "Never ship a custom webfont. Tile speaks with the operating system's native sans (--font-sans) and monospace (--font-mono) faces.",
         "section": "typography"
       },
       {
         "name": "The Tabular Figures Rule",
-        "body": "Every live numeric readout, gap well, millisecond value, version tag, and keycap uses font-variant-numeric: tabular-nums so layout geometry never twitches.",
+        "body": "Every live numeric readout, gap well, millisecond value, version tag, fraction pill, and keycap uses font-variant-numeric: tabular-nums so layout geometry never twitches.",
         "section": "typography"
       },
       {
         "name": "The Platform Coordinate Unit Rule",
-        "body": "Tile geometry uses points (pt) on macOS and physical pixels (px) on Windows. UI labels and documentation must reflect platform-native units and never claim backend distances are universally \"px\".",
+        "body": "Tile geometry uses points (pt) on macOS and physical pixels (px) on Windows (#gap-unit in settings.ts). UI labels and documentation must reflect platform-native units and never claim backend distances are universally \"px\".",
         "section": "typography"
       }
     ],
     "dos": [
-      "Do author every surface, ink, border, and accent from the existing CSS custom properties in apps/tile/ui/src/styles.css, keeping data-os=\"mac\", data-os=\"win\", Light, and Dark in sync within the same edit.",
-      "Do render the Morning Peach Prism icon directly on <img> (.about__mark, .updates__mark, .welcome__mark) without CSS border-radius clipping or outer bezel wrappers, using filter: var(--jewel-shadow) / var(--jewel-shadow-sm).",
-      "Do express backend-native spacing distances using platform-accurate units (pt on macOS, px on Windows).",
-      "Do keep every transition and keyframe animation inside @media (prefers-reduced-motion: no-preference).",
-      "Do use font-variant-numeric: tabular-nums on every live numeric readout, version tag, and keycap.",
-      "Do preserve :focus-visible focus rings and @media (forced-colors: active) legibility across all controls."
+      "Do author surfaces, inks, borders, and accents from apps/tile/ui/src/styles.css tokens, keeping data-os=\"mac\", data-os=\"win\", Light, and Dark in sync.",
+      "Do render the Morning Peach Prism icon directly on <img> (.about__mark, .updates__mark, .welcome__mark) with filter: var(--jewel-shadow) / var(--jewel-shadow-sm).",
+      "Do express backend-native spacing distances in platform-accurate units (pt on macOS, px on Windows) with tabular-nums.",
+      "Do keep transitions and animations inside @media (prefers-reduced-motion: no-preference) and preserve :focus-visible and @media (forced-colors: active) support."
     ],
     "donts": [
-      "Don't add brand gradients or decorative colours to UI chrome outside the Morning Peach Prism app mark (the #welcome miniature desktop wallpaper --stage-wall is the sole explicit exception).",
-      "Don't clip .about__mark, .updates__mark, or .welcome__mark with CSS border-radius or wrap them in opaque rounded boxes.",
-      "Don't introduce webfonts or external icon packages; rely on native system typography and inline assets.",
-      "Don't fill destructive buttons with solid red; danger uses --danger text and subtle --danger-tint hover fills.",
-      "Don't claim backend-native geometry distances are universally \"px\" in cross-platform UI copy or documentation.",
-      "Don't allow state changes (warning notes, focus, recording, lock dots) to cause layout jumps."
+      "Don't add brand gradients or decorative colors to UI chrome outside the app mark (--stage-wall in #welcome is the sole exception), or clip the app mark with CSS border-radius.",
+      "Don't bundle webfonts/icon packs, use solid-red destructive fills, call backend distances universally \"px\", or let state changes shift layout."
     ]
   }
 }
