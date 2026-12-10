@@ -301,9 +301,6 @@ impl CycleSize {
         CycleSize::ThreeQuarters,
     ];
 
-    /// The size a cycle always starts from.
-    pub const FIRST: CycleSize = CycleSize::OneHalf;
-
     /// Stable config identifier.
     pub const fn id(self) -> &'static str {
         match self {
@@ -341,15 +338,14 @@ impl CycleSize {
         CycleSize::ALL.into_iter().find(|s| s.id() == id)
     }
 
-    /// Canonical cycle order: start at ½, grow to largest, wrap to smallest
-    /// and grow back (½, ⅔, ¾, ¼, ⅓).
+    /// Canonical cycle order: biggest to smallest (¾, ⅔, ½, ⅓, ¼).
     fn cycle_rank(self) -> u8 {
         match self {
-            CycleSize::OneHalf => 0,
+            CycleSize::ThreeQuarters => 0,
             CycleSize::TwoThirds => 1,
-            CycleSize::ThreeQuarters => 2,
-            CycleSize::OneQuarter => 3,
-            CycleSize::OneThird => 4,
+            CycleSize::OneHalf => 2,
+            CycleSize::OneThird => 3,
+            CycleSize::OneQuarter => 4,
         }
     }
 }
@@ -375,8 +371,8 @@ where
 
 fn default_cycle_sizes() -> Vec<CycleSize> {
     vec![
-        CycleSize::OneHalf,
         CycleSize::TwoThirds,
+        CycleSize::OneHalf,
         CycleSize::OneThird,
     ]
 }
@@ -1091,6 +1087,62 @@ mod tests {
         assert!(json.contains("\"schemaVersion\": 2"));
         let parsed = Config::from_json(&json).unwrap();
         assert_eq!(parsed, cfg);
+    }
+
+    #[test]
+    fn cycle_sizes_normalize_into_canonical_order() {
+        assert_eq!(
+            Config::default().cycle_sizes(),
+            &[
+                CycleSize::TwoThirds,
+                CycleSize::OneHalf,
+                CycleSize::OneThird,
+            ]
+        );
+
+        let mut cfg = Config {
+            cycle_sizes: CycleSize::ALL.to_vec(),
+            ..Default::default()
+        };
+        cfg.normalize();
+        assert_eq!(
+            cfg.cycle_sizes(),
+            &[
+                CycleSize::ThreeQuarters,
+                CycleSize::TwoThirds,
+                CycleSize::OneHalf,
+                CycleSize::OneThird,
+                CycleSize::OneQuarter,
+            ]
+        );
+
+        // Existing v2 configs saved under an older order adopt the canonical
+        // biggest-to-smallest order automatically on load without reporting
+        // reset fields.
+        let legacy_order = serde_json::json!({
+            "schemaVersion": 2,
+            "cycleSizes": [
+                "one-half",
+                "two-thirds",
+                "three-quarters",
+                "one-quarter",
+                "one-third",
+                "one-third"
+            ]
+        })
+        .to_string();
+        let loaded = Config::from_json_lenient(&legacy_order).unwrap();
+        assert!(loaded.reset_fields.is_empty());
+        assert_eq!(
+            loaded.config.cycle_sizes(),
+            &[
+                CycleSize::ThreeQuarters,
+                CycleSize::TwoThirds,
+                CycleSize::OneHalf,
+                CycleSize::OneThird,
+                CycleSize::OneQuarter,
+            ]
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 532" width="840" height="532" role="img" aria-label="Tile corner composition state diagram">
   <title>Tile corner composition state diagram</title>
-  <desc>Keep the base modifier held after pressing left or right arrow. Up and down step between Top corner, Full height, and Bottom corner while preserving width. Same side arrow cycles corner width, opposite arrow resets to the opposite full half, pushing past top maximizes and continues into Center Column on further Up presses, and pushing past bottom restores and ends composition.</desc>
+  <desc>Keep the base modifier held after pressing left or right arrow. Up and down step between Top corner, Full height, and Bottom corner while preserving width. Same side arrow cycles corner width, opposite arrow resets to the opposite full side, pushing past top maximizes and continues into Center Column on further Up presses, and pushing past bottom restores and ends composition.</desc>
   <defs>
     <filter id="cc-dark-float" x="-18%" y="-18%" width="136%" height="146%">
       <feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.44"/>
@@ -130,14 +130,14 @@
     <text x="37" y="128.91" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#ffffff">←</text>
   </g>
   <text x="58" y="129" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#f2f4f7">Same side</text>
-  <text x="58" y="144" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#a0a7b4">cycles corner width (½ · ⅔ · ⅓)</text>
+  <text x="58" y="144" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#a0a7b4">cycles corner width (⅔ · ½ · ⅓)</text>
   <g>
     <rect x="24" y="155" width="26" height="22" rx="5" fill="#0c0e12"/>
     <rect x="24.5" y="154.5" width="25" height="21" rx="5" fill="#1f232c" stroke="#2e3440" stroke-width="1"/>
     <text x="37" y="168.91" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#f2f4f7">→</text>
   </g>
   <text x="58" y="169" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#f2f4f7">Opposite side</text>
-  <text x="58" y="184" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#a0a7b4">resets to full right half</text>
+  <text x="58" y="184" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#a0a7b4">resets to full right side</text>
   <line x1="258" y1="140" x2="316" y2="140" stroke="#2e3440" stroke-width="1.2" stroke-dasharray="3 3"/>
   <text x="24" y="424" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#f2f4f7">Release the modifier</text>
   <text x="24" y="443" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#a0a7b4">Ends composition immediately.</text>

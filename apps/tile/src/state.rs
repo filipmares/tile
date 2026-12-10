@@ -1839,15 +1839,15 @@ mod tests {
         )
         .unwrap();
 
-        // Many frames, and the last of them is the exact left half.
+        // Many frames, and the last of them is the exact first cycle width (⅔).
         assert!(backend.frames.borrow().len() > 3);
-        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 960.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 1280.0, 1080.0));
         // The intermediate frames really were intermediate.
         assert!(backend
             .frames
             .borrow()
             .iter()
-            .any(|f| *f != Rect::new(0.0, 0.0, 960.0, 1080.0)));
+            .any(|f| *f != Rect::new(0.0, 0.0, 1280.0, 1080.0)));
     }
 
     #[test]
@@ -1868,17 +1868,17 @@ mod tests {
 
         let landed = backend.last_frame();
         assert_ne!(
-            landed.width, 960.0,
-            "the cycle fell back to a half instead of advancing"
+            landed.width, 1280.0,
+            "the cycle fell back to two thirds instead of advancing"
         );
-        // Default cycle order is a half, two thirds, a third.
+        // Default cycle order is two thirds, a half, a third.
         assert_eq!(landed, Rect::new(0.0, 0.0, 640.0, 1080.0));
     }
 
     #[test]
     fn a_composed_corner_mid_flight_keeps_width_cycles_and_returns_to_full() {
-        // Side -> Up (TopLeft) -> Left (cycles TopLeft to ⅔) -> Down (returns
-        // to full Left keeping ⅔), all arriving while still animating.
+        // Side (⅔) -> Up (TopLeft ⅔) -> Left (cycles TopLeft to ½) -> Down (returns
+        // to full Left keeping ½), all arriving while still animating.
         let backend = FakeBackend::new();
         let mut engine = engine_with_animation();
 
@@ -1901,7 +1901,7 @@ mod tests {
             &mut |_| {},
         )
         .unwrap();
-        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 1280.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 960.0, 1080.0));
 
         // Pressing Left next continues the full-height cycle to ⅓.
         animated_pipeline(
@@ -1942,7 +1942,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 960.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 1280.0, 1080.0));
 
         *backend.focus_lost.borrow_mut() = false;
         animated_pipeline(
@@ -1985,7 +1985,7 @@ mod tests {
             let first = *frames.first().expect("no frame was applied");
 
             let interval = animate::effective_interval(params);
-            let target = Rect::new(0.0, 0.0, 960.0, 1080.0);
+            let target = Rect::new(0.0, 0.0, 1280.0, 1080.0);
             let from_restored = Animator::new(restored, target, params).step(interval);
             let from_planned = Animator::new(planned_against, target, params).step(interval);
 
@@ -2048,13 +2048,13 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(backend.last_frame(), Rect::new(960.0, 0.0, 960.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(640.0, 0.0, 1280.0, 1080.0));
         assert!(
             backend
                 .frames
                 .borrow()
                 .iter()
-                .any(|f| *f == Rect::new(0.0, 0.0, 960.0, 1080.0)),
+                .any(|f| *f == Rect::new(0.0, 0.0, 1280.0, 1080.0)),
             "the first window was never landed on its target"
         );
         assert_eq!(engine.history.peek(1), Some(first_original));
@@ -2087,7 +2087,7 @@ mod tests {
         );
         assert_eq!(
             *backend.via_session.borrow().last().unwrap(),
-            Rect::new(0.0, 0.0, 960.0, 1080.0)
+            Rect::new(0.0, 0.0, 1280.0, 1080.0)
         );
         assert_eq!(engine.history.peek(1), Some(original));
     }
@@ -2164,7 +2164,7 @@ mod tests {
 
     #[test]
     fn the_committed_frame_is_the_one_the_app_allowed() {
-        let backend = FakeBackend::with_min_size(1200.0, 200.0);
+        let backend = FakeBackend::with_min_size(1400.0, 200.0);
         let mut engine = engine_with_animation();
 
         animated_pipeline(
@@ -2178,7 +2178,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(backend.last_frame().width, 1200.0);
+        assert_eq!(backend.last_frame().width, 1400.0);
     }
 
     #[test]
@@ -2188,14 +2188,14 @@ mod tests {
         engine.config.cycle_sizes = tile_core::CycleSize::ALL.to_vec();
         engine.config.normalize();
 
-        // 1920px wide screen: 1/2 (960), 2/3 (1280), 3/4 (1440), 1/4 (480 -> 800), 1/3 (640 -> 800), back to 1/2 (960).
+        // 1920px wide screen: 3/4 (1440), 2/3 (1280), 1/2 (960), 1/3 (640 -> 800), 1/4 (480 -> 800), back to 3/4 (1440).
         let expected = [
-            Rect::new(480.0, 0.0, 960.0, 1080.0),
-            Rect::new(320.0, 0.0, 1280.0, 1080.0),
             Rect::new(240.0, 0.0, 1440.0, 1080.0),
-            Rect::new(560.0, 0.0, 800.0, 1080.0),
-            Rect::new(560.0, 0.0, 800.0, 1080.0),
+            Rect::new(320.0, 0.0, 1280.0, 1080.0),
             Rect::new(480.0, 0.0, 960.0, 1080.0),
+            Rect::new(560.0, 0.0, 800.0, 1080.0),
+            Rect::new(560.0, 0.0, 800.0, 1080.0),
+            Rect::new(240.0, 0.0, 1440.0, 1080.0),
         ];
 
         for expected_frame in expected {
@@ -2206,7 +2206,7 @@ mod tests {
 
     #[test]
     fn animated_clamped_center_column_recenters_via_session_and_fallback() {
-        // Fallback path (`begin_animation` -> Ok(None)) cycling 1/2 -> 2/3 -> 1/3 (clamped to 800).
+        // Fallback path (`begin_animation` -> Ok(None)) cycling 2/3 -> 1/2 -> 1/3 (clamped to 800).
         let backend = FakeBackend::with_min_size(800.0, 200.0);
         let mut engine = engine_with_animation();
         let original = backend.focused_window().unwrap().unwrap().frame;
@@ -2237,10 +2237,10 @@ mod tests {
         assert_eq!(backend.last_frame().x, original.x);
         assert_eq!(backend.last_frame().y, original.y);
 
-        // Session path (`begin_animation` -> Ok(Some(session))) with min_w=1100 clamping 1/2 (960).
+        // Session path (`begin_animation` -> Ok(Some(session))) with min_w=1400 clamping 2/3 (1280).
         let mut session_backend =
-            FakeBackend::with_restore_to(Rect::new(100.0, 100.0, 1100.0, 600.0));
-        session_backend.min_size = Some((1100.0, 200.0));
+            FakeBackend::with_restore_to(Rect::new(100.0, 100.0, 1400.0, 600.0));
+        session_backend.min_size = Some((1400.0, 200.0));
         let mut engine = engine_with_animation();
 
         animated_pipeline(
@@ -2255,16 +2255,16 @@ mod tests {
         .unwrap();
         assert_eq!(
             session_backend.via_session.borrow().last().copied(),
-            Some(Rect::new(410.0, 0.0, 1100.0, 1080.0))
+            Some(Rect::new(260.0, 0.0, 1400.0, 1080.0))
         );
     }
 
     #[test]
     fn superseded_clamped_center_column_recenters_when_landed() {
-        let backend = FakeBackend::with_min_size(1100.0, 200.0);
+        let backend = FakeBackend::with_min_size(1400.0, 200.0);
         let mut engine = engine_with_animation();
 
-        // Focus moves away mid-flight on a clamped CenterHalf 1/2 (960 -> 1100), forcing `land`.
+        // Focus moves away mid-flight on a clamped CenterHalf 2/3 (1280 -> 1400), forcing `land`.
         let mut frame = 0;
         let focus_lost = &backend.focus_lost;
         animated_pipeline(
@@ -2286,21 +2286,21 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(backend.last_frame(), Rect::new(410.0, 0.0, 1100.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(260.0, 0.0, 1400.0, 1080.0));
     }
 
     #[test]
     fn failed_recenter_still_commits_move_and_preserves_restore() {
-        let backend = FakeBackend::with_min_size(1100.0, 200.0);
+        let backend = FakeBackend::with_min_size(1400.0, 200.0);
         *backend.fail_set_frame_on_call.borrow_mut() = Some(2);
         let mut engine = Engine::default();
         let original = backend.focused_window().unwrap().unwrap().frame;
 
-        // First move applies (480, 0, 1100, 1080); second (recenter) fails as if focus changed.
+        // First move applies (320, 0, 1400, 1080); second (recenter) fails as if focus changed.
         let outcome =
             apply_once(&backend, &mut engine, WindowAction::CenterHalf, &mut |_| {}).unwrap();
         assert_eq!(outcome, ActionOutcome::Moved);
-        assert_eq!(backend.last_frame(), Rect::new(480.0, 0.0, 1100.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(320.0, 0.0, 1400.0, 1080.0));
 
         // History was still recorded, so Restore returns to the pre-Tile origin.
         apply_once(&backend, &mut engine, WindowAction::Restore, &mut |_| {}).unwrap();
@@ -2387,9 +2387,9 @@ mod tests {
         .unwrap();
 
         let cycled = backend.last_frame();
-        assert!(
-            cycled.width > 960.0,
-            "expected the cycle to grow past a half, got {cycled:?}"
+        assert_eq!(
+            cycled.width, 960.0,
+            "expected the cycle to step from two thirds to a half, got {cycled:?}"
         );
     }
 
@@ -2462,7 +2462,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(backend.last_frame(), Rect::new(960.0, 0.0, 960.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(640.0, 0.0, 1280.0, 1080.0));
     }
 
     #[test]
@@ -2480,7 +2480,7 @@ mod tests {
         apply_once(&backend, &mut engine, WindowAction::LeftHalf, &mut |_| {}).unwrap();
 
         assert_eq!(backend.frames.borrow().len(), 1);
-        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 960.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 1280.0, 1080.0));
     }
 
     /// Tray menu clicks now cycle on repeats while still carrying menu origin.
@@ -2491,12 +2491,12 @@ mod tests {
         let backend = FakeBackend::new();
         let mut engine = Engine::new(Config::default());
         apply_once(&backend, &mut engine, menu, &mut |_| {}).unwrap();
-        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 960.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 1280.0, 1080.0));
         assert_eq!(
             apply_once(&backend, &mut engine, menu, &mut |_| {}).unwrap(),
             ActionOutcome::Moved
         );
-        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 1280.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 960.0, 1080.0));
     }
 
     /// The welcome walkthrough ticks a step off on `Moved` and asks the user
@@ -3636,7 +3636,7 @@ mod tests {
     fn rapid_queued_up_up_and_left_up_coalesce_without_losing_composition_or_history() {
         let original = Rect::new(100.0, 100.0, 400.0, 300.0);
 
-        // Unanimated rapid Up, Up (same hold): lands at Center ½ in a single OS move
+        // Unanimated rapid Up, Up (same hold): lands at Center ⅔ in a single OS move
         // while preserving the pre-Tile floating frame for Restore.
         let backend = FakeBackend::new();
         let mut engine = Engine::default();
@@ -3652,7 +3652,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(backend.frames.borrow().len(), 1);
-        assert_eq!(backend.last_frame(), Rect::new(480.0, 0.0, 960.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(320.0, 0.0, 1280.0, 1080.0));
         assert_eq!(engine.history.peek(1), Some(original));
         assert_eq!(
             seen,
@@ -3679,10 +3679,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(backend.frames.borrow().len(), 1);
-        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 960.0, 540.0));
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 1280.0, 540.0));
         assert_eq!(engine.history.peek(1), Some(original));
 
-        // Unanimated rapid Left, Up, Up, Up (Knob 3): lands at Center ½ in 1 OS move.
+        // Unanimated rapid Left, Up, Up, Up (Knob 3): lands at Center ⅔ in 1 OS move.
         let backend = FakeBackend::new();
         let mut engine = Engine::default();
         let mut queue = VecDeque::from([
@@ -3699,7 +3699,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(backend.frames.borrow().len(), 1);
-        assert_eq!(backend.last_frame(), Rect::new(480.0, 0.0, 960.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(320.0, 0.0, 1280.0, 1080.0));
         assert_eq!(engine.history.peek(1), Some(original));
     }
 
@@ -3707,8 +3707,8 @@ mod tests {
     fn rapid_queued_burst_in_animated_mode_skips_obsolete_flight_and_keeps_original() {
         let original = Rect::new(100.0, 100.0, 400.0, 300.0);
 
-        // Rapid Up, Up, Up already queued: animates straight to Center ⅔ without
-        // ever animating toward Maximize (width 1920) or Center ½ (width 960).
+        // Rapid Up, Up, Up already queued: animates straight to Center ½ without
+        // ever animating toward Maximize (width 1920) or Center ⅔ (width 1280).
         let backend = FakeBackend::new();
         let mut engine = engine_with_animation();
         let mut queue = VecDeque::from([
@@ -3725,10 +3725,10 @@ mod tests {
             &mut |_| {},
         )
         .unwrap();
-        assert_eq!(backend.last_frame(), Rect::new(320.0, 0.0, 1280.0, 1080.0));
+        assert_eq!(backend.last_frame(), Rect::new(480.0, 0.0, 960.0, 1080.0));
         assert!(
-            backend.frames.borrow().iter().all(|f| f.width <= 1280.5),
-            "animation must not detour toward Maximize (1920)"
+            backend.frames.borrow().iter().all(|f| f.width <= 960.5),
+            "animation must not detour toward Maximize (1920) or Center ⅔ (1280)"
         );
         assert_eq!(engine.history.peek(1), Some(original));
 
@@ -3748,7 +3748,7 @@ mod tests {
             &mut |_| {},
         )
         .unwrap();
-        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 960.0, 540.0));
+        assert_eq!(backend.last_frame(), Rect::new(0.0, 0.0, 1280.0, 540.0));
         assert!(
             backend.frames.borrow().iter().all(|f| f.height <= 540.5),
             "animation must not detour toward full-height LeftHalf"
@@ -3949,11 +3949,11 @@ mod tests {
         let backend = FakeBackend::new();
         let mut engine = engine_with_animation();
 
-        // Window 1 starts animating toward Left ½; mid-flight a queued burst
-        // retargets Window 1 to Right ½, switches to Window 2 (Maximize —
-        // landing Window 1 at Right ½ and clearing the flight), then switches
-        // back to Window 1 (RightHalf). Window 1 must cycle to Right ⅔ rather
-        // than reusing the stale Left ½ in-flight frame.
+        // Window 1 starts animating toward Left ⅔; mid-flight a queued burst
+        // retargets Window 1 to Right ⅔, switches to Window 2 (Maximize —
+        // landing Window 1 at Right ⅔ and clearing the flight), then switches
+        // back to Window 1 (RightHalf). Window 1 must cycle to Right ½ rather
+        // than reusing the stale Left ⅔ in-flight frame.
         let mut frame = 0usize;
         let focused_id = &backend.focused_id;
         let mut burst: VecDeque<(WindowId, ActionRequest)> = VecDeque::from([
@@ -3990,8 +3990,8 @@ mod tests {
         );
         assert_eq!(
             backend.window_frames.borrow().get(&1).copied(),
-            Some(Rect::new(640.0, 0.0, 1280.0, 1080.0)),
-            "Window 1 must advance from landed Right ½ to Right ⅔"
+            Some(Rect::new(960.0, 0.0, 960.0, 1080.0)),
+            "Window 1 must advance from landed Right ⅔ to Right ½"
         );
     }
 }

@@ -34,8 +34,8 @@ simply expects windows to land where they pressed.
 
 ## Positioning
 
-**The press-again size cycle.** One shortcut carries every width — press ← for a
-half, again for two thirds, again for a third, then round again — so the whole
+**The press-again size cycle.** One shortcut carries every width — press ← for
+two thirds, again for a half, again for a third, then round again — so the whole
 keymap stays small enough to hold in one hand. Competitors expose dozens of
 separate grid bindings; Tile keeps nine actions across two configurable
 modifiers (a **base modifier** for placement and a **display modifier** for
@@ -83,7 +83,7 @@ separate keys.
   modifier with the four arrows; `Control`+`Option`+`Command` (macOS) or
   `Win`+`Alt` (Windows) as the display modifier with the four arrows.
 - Repeat cycles width for `Left`, `Right`, `Center Column`, and composed
-  corners; the cycle set is configurable (½, ⅔, ¾, ¼, ⅓) and can be turned off
+  corners; the cycle set is configurable (¾, ⅔, ½, ⅓, ¼) and can be turned off
   entirely.
 - Animated snapping is on by default, 40–1000 ms, paced to the target display's
   refresh rate (capped at 45 fps on macOS to avoid Accessibility IPC stutter),

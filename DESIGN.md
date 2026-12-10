@@ -263,7 +263,7 @@ No webfonts are bundled. Both platforms use native OS UI stacks paired with mono
 - **Row / Control Label** (`13px`, 500): Primary chord group names and toggle labels.
 - **Secondary / Note / Button** (`12px`–`12.5px`, 450–560): Descriptions, sub-toggles, status lines, buttons.
 - **Group Label & Status Chip** (`11px` macOS / `11.5px` 600 Windows): Section headings above each inset pane.
-- **Monospace Values & Units** (`10px`–`12px`, `font-variant-numeric: tabular-nums`): Gap values, `T/B/L/R` edge letters, `pt`/`px` units, animation milliseconds, fraction pills (`½ ⅔ ¾ ¼ ⅓`), and version tags.
+- **Monospace Values & Units** (`10px`–`12px`, `font-variant-numeric: tabular-nums`): Gap values, `T/B/L/R` edge letters, `pt`/`px` units, animation milliseconds, fraction pills (`¾ ⅔ ½ ⅓ ¼`), and version tags.
 
 ### Named Typography Rules
 
@@ -279,7 +279,7 @@ Window dimensions are defined in `apps/tile/src/window.rs` and paired with focus
 
 - **Settings (`520 × 560`, min `440 × 460`, resizable):** Single-column chord sheet capped at `max-width: 520px` with `14px 14px 12px` outer padding. Four grouped inset panes stacked with `9px` gaps:
   1. **Shortcuts** — live status chip (`N chords active` + semantic LED) in header, two chord rows (`Move & size` and `Switch display`) with inline modifier keycap strips + `+` + fixed arrow chip (`← ↑ ↓ →`), and a live composed-gesture footnote explaining corners (`side → ↑/↓`) and center column (`↑` twice).
-  2. **Repeat press** — `Cycle window widths` toggle + inline fraction pills (`½ ⅔ ¾ ¼ ⅓`).
+  2. **Repeat press** — `Cycle window widths` toggle + inline fraction pills (`¾ ⅔ ½ ⅓ ¼`).
   3. **Spacing** — `Between` numeric well with platform unit (`pt` / `px`), joined `T / B / L / R` edge-gap well, and sub-toggles (`Skip top edge`, `Main display only`).
   4. **System** — `Animate snaps` toggle with hairline `40–1000 ms` slider, `Launch Tile at login` / `Start with Windows` toggle, and right-aligned mono version tag.
   - Footer pinned via `margin-top: auto` with `Show welcome guide` on the left and `Restore defaults` (danger ghost) on the right.
@@ -322,7 +322,7 @@ Each OS follows its native geometry family:
 
 ### Tactile Modifier Tracks & Size Pills (`.mod-strip`, `.keycap-toggle`, `.size-pill`)
 
-- Inline toggleable modifier keycaps (`^ ⌥ ⇧ ⌘` on macOS, `Ctrl Alt Shift Win` on Windows) and repeat-press fraction pills (`½ ⅔ ¾ ¼ ⅓`) sit inside a recessed track.
+- Inline toggleable modifier keycaps (`^ ⌥ ⇧ ⌘` on macOS, `Ctrl Alt Shift Win` on Windows) and repeat-press fraction pills (`¾ ⅔ ½ ⅓ ¼`) sit inside a recessed track.
 - **Modifier Lock Dot (`.keycap-toggle__lock`):** When only one modifier remains active in a chord group, its keycap stays disabled at full opacity (`cursor: default`) and displays a `3.5px` top-right dot (`--ink-3`) indicating it cannot be toggled off.
 - **Windows Fluent Indicator:** Active Windows keycaps and size pills draw a `2px` bottom accent bar (`::after`, `background: var(--accent)`) inside their beveled control frame.
 

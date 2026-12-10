@@ -365,7 +365,18 @@ impl Engine {
         let Some(screen) = Screen::best_match(screens, &window.frame) else {
             return Some(Plan::NoOp(NoOpReason::NoScreen));
         };
-        let fraction = self.side_width(side, window.frame, screen).unwrap_or(0.5);
+        let fallback = if self.config.cycles_sizes() {
+            self.config
+                .cycle_sizes()
+                .first()
+                .map_or(0.5, |size| size.fraction())
+        } else {
+            0.5
+        };
+        let source_frame = self.planned_frame(window);
+        let fraction = self
+            .side_width(side, source_frame, screen)
+            .unwrap_or(fallback);
         let rect = target.cycle_rect(
             screen.work_area,
             &self.config.gaps,
@@ -438,14 +449,28 @@ impl Engine {
             return Plan::NoOp(NoOpReason::NoScreen);
         };
 
-        let Some(rect) = target.target_rect(screen.work_area, &self.config.gaps, screen.is_primary)
+        let cycles = target.cycles() && self.config.cycles_sizes();
+        let first_rect = if cycles {
+            self.config.cycle_sizes().first().and_then(|size| {
+                target.cycle_rect(
+                    screen.work_area,
+                    &self.config.gaps,
+                    screen.is_primary,
+                    size.fraction(),
+                )
+            })
+        } else {
+            None
+        };
+        let Some(rect) = first_rect
+            .or_else(|| target.target_rect(screen.work_area, &self.config.gaps, screen.is_primary))
         else {
             return Plan::NoOp(NoOpReason::NoHistory);
         };
 
         let recenter = target == ActionTarget::Action(WindowAction::CenterHalf);
-        let settled = || {
-            if rect.approx_eq(&window.frame, POSITION_TOLERANCE) {
+        if !cycles {
+            return if rect.approx_eq(&window.frame, POSITION_TOLERANCE) {
                 Plan::NoOp(NoOpReason::AlreadyInPosition)
             } else {
                 Plan::Move {
@@ -453,15 +478,11 @@ impl Engine {
                     target: rect,
                     recenter,
                 }
-            }
-        };
+            };
+        }
 
         let continues = self.active_cycle(target, window).is_some()
             || rect.approx_eq(&window.frame, POSITION_TOLERANCE);
-
-        if !target.cycles() || !self.config.cycles_sizes() {
-            return settled();
-        }
 
         if !continues {
             return Plan::Move {
@@ -502,14 +523,7 @@ impl Engine {
         if dest.id == from.id {
             return Plan::NoOp(NoOpReason::AlreadyInPosition);
         }
-        let source_frame = self
-            .cycle
-            .as_ref()
-            .filter(|state| {
-                state.window == window.id
-                    && state.applied.approx_eq(&window.frame, APPLIED_TOLERANCE)
-            })
-            .map_or(window.frame, |state| state.planned);
+        let source_frame = self.planned_frame(window);
         let (rect, recenter) = remap_slot(&self.config, source_frame, from, dest);
         if rect.approx_eq(&window.frame, POSITION_TOLERANCE) {
             Plan::NoOp(NoOpReason::AlreadyInPosition)
@@ -520,6 +534,18 @@ impl Engine {
                 recenter,
             }
         }
+    }
+
+    /// Recovers the unclamped planned frame for `window` when the last cycle
+    /// step is still intact, so clamped windows keep their intended slot.
+    fn planned_frame(&self, window: &WindowSnapshot) -> Rect {
+        self.cycle
+            .as_ref()
+            .filter(|state| {
+                state.window == window.id
+                    && state.applied.approx_eq(&window.frame, APPLIED_TOLERANCE)
+            })
+            .map_or(window.frame, |state| state.planned)
     }
 
     fn active_cycle(&self, target: ActionTarget, window: &WindowSnapshot) -> Option<&CycleState> {
@@ -753,19 +779,19 @@ mod tests {
         let screens = [screen()];
         let mut win = window();
 
-        let half = apply(&mut engine, WindowAction::LeftHalf, &mut win, &screens);
-        assert_eq!(half, Rect::new(0.0, 0.0, 960.0, 1040.0));
         let two_thirds = apply(&mut engine, WindowAction::LeftHalf, &mut win, &screens);
         assert_eq!(two_thirds, Rect::new(0.0, 0.0, 1280.0, 1040.0));
+        let half = apply(&mut engine, WindowAction::LeftHalf, &mut win, &screens);
+        assert_eq!(half, Rect::new(0.0, 0.0, 960.0, 1040.0));
         let third = apply(&mut engine, WindowAction::LeftHalf, &mut win, &screens);
         assert_eq!(third, Rect::new(0.0, 0.0, 640.0, 1040.0));
-        let back_to_half = apply(&mut engine, WindowAction::LeftHalf, &mut win, &screens);
-        assert_eq!(back_to_half, half);
+        let back_to_two_thirds = apply(&mut engine, WindowAction::LeftHalf, &mut win, &screens);
+        assert_eq!(back_to_two_thirds, two_thirds);
 
-        let center_half = apply(&mut engine, WindowAction::CenterHalf, &mut win, &screens);
-        assert_eq!(center_half, Rect::new(480.0, 0.0, 960.0, 1040.0));
         let center_two_thirds = apply(&mut engine, WindowAction::CenterHalf, &mut win, &screens);
         assert_eq!(center_two_thirds, Rect::new(320.0, 0.0, 1280.0, 1040.0));
+        let center_half = apply(&mut engine, WindowAction::CenterHalf, &mut win, &screens);
+        assert_eq!(center_half, Rect::new(480.0, 0.0, 960.0, 1040.0));
     }
 
     #[test]
@@ -780,7 +806,7 @@ mod tests {
             &mut win,
             &screens,
         );
-        assert_eq!(first, Rect::new(0.0, 0.0, 960.0, 1040.0));
+        assert_eq!(first, Rect::new(0.0, 0.0, 1280.0, 1040.0));
 
         let second = apply(
             &mut engine,
@@ -788,7 +814,7 @@ mod tests {
             &mut win,
             &screens,
         );
-        assert_eq!(second, Rect::new(0.0, 0.0, 1280.0, 1040.0));
+        assert_eq!(second, Rect::new(0.0, 0.0, 960.0, 1040.0));
     }
 
     #[test]
@@ -797,28 +823,28 @@ mod tests {
         let screens = [screen()];
         let mut win = window();
 
-        // Left -> Left (⅔) -> Up (TopLeft at ⅔) -> Left (cycles TopLeft to ⅓) -> Down (Left at ⅓).
+        // Left (⅔) -> Left (½) -> Up (TopLeft at ½) -> Left (cycles TopLeft to ⅓) -> Down (Left at ⅓).
         apply(
             &mut engine,
             ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(1)),
             &mut win,
             &screens,
         );
-        let left_two_thirds = apply(
+        let left_half = apply(
             &mut engine,
             ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(1)),
             &mut win,
             &screens,
         );
-        assert_eq!(left_two_thirds, Rect::new(0.0, 0.0, 1280.0, 1040.0));
+        assert_eq!(left_half, Rect::new(0.0, 0.0, 960.0, 1040.0));
 
-        let top_left_two_thirds = apply(
+        let top_left_half = apply(
             &mut engine,
             ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
             &mut win,
             &screens,
         );
-        assert_eq!(top_left_two_thirds, Rect::new(0.0, 0.0, 1280.0, 520.0));
+        assert_eq!(top_left_half, Rect::new(0.0, 0.0, 960.0, 520.0));
 
         let top_left_third = apply(
             &mut engine,
@@ -842,7 +868,7 @@ mod tests {
         let screens = [screen()];
         let full = Rect::new(0.0, 0.0, 1920.0, 1040.0);
 
-        // Default [½, ⅔, ⅓]: Max -> ½ -> ⅔ -> ⅓ -> Max -> ½.
+        // Default [⅔, ½, ⅓]: Max -> ⅔ -> ½ -> ⅓ -> Max -> ⅔.
         let mut engine = Engine::default();
         let mut win = window();
         let seq: Vec<Rect> = (0..6)
@@ -859,15 +885,15 @@ mod tests {
             seq,
             vec![
                 full,
-                Rect::new(480.0, 0.0, 960.0, 1040.0),
                 Rect::new(320.0, 0.0, 1280.0, 1040.0),
+                Rect::new(480.0, 0.0, 960.0, 1040.0),
                 Rect::new(640.0, 0.0, 640.0, 1040.0),
                 full,
-                Rect::new(480.0, 0.0, 960.0, 1040.0),
+                Rect::new(320.0, 0.0, 1280.0, 1040.0),
             ]
         );
 
-        // Releasing Base modifier starts fresh at Maximize even from Center ½.
+        // Releasing Base modifier starts fresh at Maximize even from Center ⅔.
         let fresh = apply(
             &mut engine,
             ActionRequest::from_hotkey(WindowAction::Maximize, Some(2)),
@@ -876,7 +902,7 @@ mod tests {
         );
         assert_eq!(fresh, full);
 
-        // Fresh hold while already Maximized is NoOp on press 1, then Center ½ on press 2.
+        // Fresh hold while already Maximized is NoOp on press 1, then Center ⅔ on press 2.
         let (t1, p1) = press_hotkey(&mut engine, WindowAction::Maximize, 3, &mut win, &screens);
         assert_eq!(t1, WindowAction::Maximize.into());
         assert_eq!(p1, Plan::NoOp(NoOpReason::AlreadyInPosition));
@@ -886,12 +912,12 @@ mod tests {
             p2,
             Plan::Move {
                 id: win.id,
-                target: Rect::new(480.0, 0.0, 960.0, 1040.0),
+                target: Rect::new(320.0, 0.0, 1280.0, 1040.0),
                 recenter: true,
             }
         );
 
-        // All 5 sizes [½, ⅔, ¾, ¼, ⅓]: Max -> ½ -> ⅔ -> ¾ -> ¼ -> ⅓ -> Max -> ½.
+        // All 5 sizes [¾, ⅔, ½, ⅓, ¼]: Max -> ¾ -> ⅔ -> ½ -> ⅓ -> ¼ -> Max -> ¾.
         let mut engine = Engine::default();
         engine.config.cycle_sizes = CycleSize::ALL.to_vec();
         engine.config.normalize();
@@ -909,7 +935,7 @@ mod tests {
             .collect();
         assert_eq!(
             widths,
-            vec![1920.0, 960.0, 1280.0, 1440.0, 480.0, 640.0, 1920.0, 960.0]
+            vec![1920.0, 1440.0, 1280.0, 960.0, 640.0, 480.0, 1920.0, 1440.0]
         );
 
         // DoNothing mode toggles cleanly: Max -> Center ½ -> Max -> Center ½.
@@ -951,7 +977,7 @@ mod tests {
     fn vertical_center_axis_skips_clamped_duplicates_and_wraps_to_maximize() {
         let screens = [screen()];
         let apply_clamped =
-            |engine: &mut Engine, win: &mut WindowSnapshot, min_w: f64| -> (ActionTarget, Rect) {
+            |engine: &mut Engine, win: &mut WindowSnapshot, max_w: f64| -> (ActionTarget, Rect) {
                 let req = engine.resolve_request(
                     ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
                     win,
@@ -963,7 +989,7 @@ mod tests {
                     } => (target, recenter),
                     other => panic!("expected Move, got {other:?}"),
                 };
-                let clamped = Rect::new(target.x, target.y, target.width.max(min_w), target.height);
+                let clamped = Rect::new(target.x, target.y, target.width.min(max_w), target.height);
                 let actual = if recenter {
                     clamped
                         .recentered_horizontally(screens[0].work_area)
@@ -976,8 +1002,30 @@ mod tests {
                 (req.target, actual)
             };
 
-        // All 5 sizes with min_w=640 (equals ⅓): ¼ (480) clamps to 640, so the
-        // next press skips ⅓ (identical 640 frame) and wraps directly to Maximize.
+        // [⅔, ½] with max_w=960 (equals ½): ⅔ clamps to 960 centered, so the
+        // next press skips ½ (identical 960 frame) and wraps directly to Maximize.
+        let mut engine = Engine::default();
+        engine.config.cycle_sizes = vec![CycleSize::TwoThirds, CycleSize::OneHalf];
+        engine.config.normalize();
+        let mut win = window();
+        let steps: Vec<(ActionTarget, f64)> = (0..4)
+            .map(|_| {
+                let (target, actual) = apply_clamped(&mut engine, &mut win, 960.0);
+                (target, actual.width)
+            })
+            .collect();
+        assert_eq!(
+            steps,
+            vec![
+                (WindowAction::Maximize.into(), 960.0),
+                (WindowAction::CenterHalf.into(), 960.0), // ⅔ clamped to 960 centered
+                (WindowAction::Maximize.into(), 960.0),   // ½ skipped -> wrapped to Max
+                (WindowAction::CenterHalf.into(), 960.0),
+            ]
+        );
+
+        // All 5 sizes [¾, ⅔, ½, ⅓, ¼] with max_w=640 (equals ⅓): ⅓ is skipped
+        // mid-cycle because ½ already clamped to 640, then ¼ runs before wrapping.
         let mut engine = Engine::default();
         engine.config.cycle_sizes = CycleSize::ALL.to_vec();
         engine.config.normalize();
@@ -991,13 +1039,13 @@ mod tests {
         assert_eq!(
             steps,
             vec![
-                (WindowAction::Maximize.into(), 1920.0),
-                (WindowAction::CenterHalf.into(), 960.0),
-                (WindowAction::CenterHalf.into(), 1280.0),
-                (WindowAction::CenterHalf.into(), 1440.0),
-                (WindowAction::CenterHalf.into(), 640.0), // ¼ clamped to 640
-                (WindowAction::Maximize.into(), 1920.0),  // ⅓ skipped -> wrapped to Max
-                (WindowAction::CenterHalf.into(), 960.0),
+                (WindowAction::Maximize.into(), 640.0),
+                (WindowAction::CenterHalf.into(), 640.0), // ¾ clamped to 640
+                (WindowAction::CenterHalf.into(), 640.0), // ⅔ clamped to 640
+                (WindowAction::CenterHalf.into(), 640.0), // ½ clamped to 640
+                (WindowAction::CenterHalf.into(), 480.0), // ⅓ skipped -> ¼ (480)
+                (WindowAction::Maximize.into(), 640.0),   // wrapped to Max
+                (WindowAction::CenterHalf.into(), 640.0),
             ]
         );
     }
@@ -1009,7 +1057,7 @@ mod tests {
         let mut engine = Engine::default();
         let mut win = window();
 
-        // Left -> Up (TopLeft) -> Up (Maximize) -> Up (Center ½) -> Up (Center ⅔) -> Up (Center ⅓) -> Up (Maximize).
+        // Left (⅔) -> Up (TopLeft) -> Up (Maximize) -> Up (Center ⅔) -> Up (Center ½) -> Up (Center ⅓) -> Up (Maximize).
         assert_eq!(
             apply(
                 &mut engine,
@@ -1017,7 +1065,7 @@ mod tests {
                 &mut win,
                 &screens
             ),
-            Rect::new(0.0, 0.0, 960.0, 1040.0)
+            Rect::new(0.0, 0.0, 1280.0, 1040.0)
         );
         let ups: Vec<Rect> = (0..6)
             .map(|_| {
@@ -1032,16 +1080,16 @@ mod tests {
         assert_eq!(
             ups,
             vec![
-                Rect::new(0.0, 0.0, 960.0, 520.0),     // TopLeft
+                Rect::new(0.0, 0.0, 1280.0, 520.0),    // TopLeft
                 full,                                  // Maximize
-                Rect::new(480.0, 0.0, 960.0, 1040.0),  // Center ½
                 Rect::new(320.0, 0.0, 1280.0, 1040.0), // Center ⅔
+                Rect::new(480.0, 0.0, 960.0, 1040.0),  // Center ½
                 Rect::new(640.0, 0.0, 640.0, 1040.0),  // Center ⅓
                 full,                                  // Maximize again
             ]
         );
 
-        // From BottomLeft: Up -> Full Left -> Up -> TopLeft -> Up -> Max -> Up -> Center ½.
+        // From BottomLeft: Up -> Full Left -> Up -> TopLeft -> Up -> Max -> Up -> Center ⅔.
         apply(
             &mut engine,
             ActionRequest::from_hotkey(WindowAction::LeftHalf, Some(2)),
@@ -1055,7 +1103,7 @@ mod tests {
                 &mut win,
                 &screens
             ),
-            Rect::new(0.0, 520.0, 960.0, 520.0)
+            Rect::new(0.0, 520.0, 1280.0, 520.0)
         );
         let walk: Vec<Rect> = (0..4)
             .map(|_| {
@@ -1070,10 +1118,10 @@ mod tests {
         assert_eq!(
             walk,
             vec![
-                Rect::new(0.0, 0.0, 960.0, 1040.0),
-                Rect::new(0.0, 0.0, 960.0, 520.0),
+                Rect::new(0.0, 0.0, 1280.0, 1040.0),
+                Rect::new(0.0, 0.0, 1280.0, 520.0),
                 full,
-                Rect::new(480.0, 0.0, 960.0, 1040.0),
+                Rect::new(320.0, 0.0, 1280.0, 1040.0),
             ]
         );
     }
@@ -1085,7 +1133,7 @@ mod tests {
         let mut engine = Engine::default();
         let mut win_a = window();
 
-        // Up -> Up (Center ½) -> Down restores original pre-Tile frame and ends composition.
+        // Up -> Up (Center ⅔) -> Down restores original pre-Tile frame and ends composition.
         apply(
             &mut engine,
             ActionRequest::from_hotkey(WindowAction::Maximize, Some(1)),
@@ -1122,7 +1170,7 @@ mod tests {
                 &mut win_a,
                 &screens
             ),
-            Rect::new(0.0, 0.0, 960.0, 1040.0)
+            Rect::new(0.0, 0.0, 1280.0, 1040.0)
         );
         assert_eq!(
             apply(
@@ -1131,10 +1179,10 @@ mod tests {
                 &mut win_a,
                 &screens
             ),
-            Rect::new(0.0, 0.0, 960.0, 520.0)
+            Rect::new(0.0, 0.0, 1280.0, 520.0)
         );
 
-        // Focus switch mid-hold: Window B gets plain Maximize instead of Center ½.
+        // Focus switch mid-hold: Window B gets plain Maximize instead of Center ⅔.
         let mut win_b = WindowSnapshot {
             id: 2,
             frame: Rect::new(200.0, 150.0, 700.0, 500.0),
@@ -1157,7 +1205,7 @@ mod tests {
             }
         );
 
-        // Direct non-composed CenterHalf (tray menu or explicit custom key) cycles ½ -> ⅔ -> ⅓ -> ½ without Maximize.
+        // Direct non-composed CenterHalf (tray menu or explicit custom key) cycles ⅔ -> ½ -> ⅓ -> ⅔ without Maximize.
         let mut win_c = WindowSnapshot {
             id: 3,
             frame: original,
@@ -1173,7 +1221,7 @@ mod tests {
                 .width
             })
             .collect();
-        assert_eq!(widths, vec![960.0, 1280.0, 640.0, 960.0]);
+        assert_eq!(widths, vec![1280.0, 960.0, 640.0, 1280.0]);
     }
 
     #[test]
@@ -1230,10 +1278,88 @@ mod tests {
         let screens = [screen()];
         let mut win = window();
 
-        apply(&mut engine, WindowAction::LeftHalf, &mut win, &screens);
+        let snapped = apply(&mut engine, WindowAction::LeftHalf, &mut win, &screens);
+        assert_eq!(snapped, Rect::new(0.0, 0.0, 960.0, 1040.0));
         assert_eq!(
             engine.plan(WindowAction::LeftHalf, &win, &screens),
             Plan::NoOp(NoOpReason::AlreadyInPosition)
+        );
+    }
+
+    #[test]
+    fn first_press_fallback_reentry_and_clamped_corner_preserve_cycle_order() {
+        let screens = [screen()];
+
+        // Empty cycle_sizes in CycleSizes mode falls back to ½ and does not cycle.
+        let mut engine = Engine::default();
+        engine.config.cycle_sizes.clear();
+        let mut win = window();
+        assert_eq!(
+            apply(&mut engine, WindowAction::LeftHalf, &mut win, &screens),
+            Rect::new(0.0, 0.0, 960.0, 1040.0)
+        );
+        assert_eq!(
+            engine.plan(WindowAction::LeftHalf, &win, &screens),
+            Plan::NoOp(NoOpReason::AlreadyInPosition)
+        );
+
+        // Without active cycle state: a window already at Left ⅔ advances to ½,
+        // while a window at Left ½ restarts at ⅔.
+        let fresh = Engine::default();
+        let at_two_thirds = WindowSnapshot {
+            id: 10,
+            frame: Rect::new(0.0, 0.0, 1280.0, 1040.0),
+        };
+        assert_eq!(
+            fresh.plan(WindowAction::LeftHalf, &at_two_thirds, &screens),
+            Plan::Move {
+                id: 10,
+                target: Rect::new(0.0, 0.0, 960.0, 1040.0),
+                recenter: false,
+            }
+        );
+        let at_half = WindowSnapshot {
+            id: 11,
+            frame: Rect::new(0.0, 0.0, 960.0, 1040.0),
+        };
+        assert_eq!(
+            fresh.plan(WindowAction::LeftHalf, &at_half, &screens),
+            Plan::Move {
+                id: 11,
+                target: Rect::new(0.0, 0.0, 1280.0, 1040.0),
+                recenter: false,
+            }
+        );
+
+        // Clamped max-width window (max_w=1100 < ⅔=1280): Left -> Up keeps planned
+        // ⅔ width (clamped to 1100) rather than shrinking to ½ (960), and the next
+        // Left press advances cleanly to TopLeft ½ (960).
+        let mut engine = Engine::default();
+        let mut win = window();
+        let max_w = 1100.0;
+        let step = |engine: &mut Engine, win: &mut WindowSnapshot, action: WindowAction| -> Rect {
+            let req =
+                engine.resolve_request(ActionRequest::from_hotkey(action, Some(1)), win, &screens);
+            let target = match engine.plan_request(req, win, &screens) {
+                Plan::Move { target, .. } => target,
+                other => panic!("expected Move, got {other:?}"),
+            };
+            let actual = Rect::new(target.x, target.y, target.width.min(max_w), target.height);
+            engine.commit(req.target, win, target, actual);
+            win.frame = actual;
+            actual
+        };
+        assert_eq!(
+            step(&mut engine, &mut win, WindowAction::LeftHalf),
+            Rect::new(0.0, 0.0, 1100.0, 1040.0)
+        );
+        assert_eq!(
+            step(&mut engine, &mut win, WindowAction::Maximize),
+            Rect::new(0.0, 0.0, 1100.0, 520.0)
+        );
+        assert_eq!(
+            step(&mut engine, &mut win, WindowAction::LeftHalf),
+            Rect::new(0.0, 0.0, 960.0, 520.0)
         );
     }
 
@@ -1268,7 +1394,8 @@ mod tests {
 
         let screens = [screen()];
 
-        // All 5 sizes enabled; min_w=560 clamps 1/4 (480) but 1/3 (640) fits and must not be skipped.
+        // All 5 sizes [¾, ⅔, ½, ⅓, ¼] enabled; min_w=700 clamps 1/3 (640) and
+        // 1/4 (480), and the cycle still advances cleanly back to 3/4 (1440).
         let mut engine = Engine::default();
         engine.config.cycle_sizes = CycleSize::ALL.to_vec();
         engine.config.normalize();
@@ -1276,7 +1403,7 @@ mod tests {
         let widths: Vec<(f64, f64)> = (0..6)
             .map(|_| {
                 let (planned, actual) =
-                    apply_clamped(&mut engine, &mut win, &screens, 560.0, 5000.0);
+                    apply_clamped(&mut engine, &mut win, &screens, 700.0, 5000.0);
                 let left = actual.x - screens[0].work_area.x;
                 let right = screens[0].work_area.max_x() - actual.max_x();
                 assert!((left - right).abs() <= 1.0, "off-center: {actual:?}");
@@ -1286,32 +1413,32 @@ mod tests {
         assert_eq!(
             widths,
             vec![
-                (960.0, 960.0),
-                (1280.0, 1280.0),
                 (1440.0, 1440.0),
-                (480.0, 560.0),
-                (640.0, 640.0),
+                (1280.0, 1280.0),
                 (960.0, 960.0),
+                (640.0, 700.0),
+                (480.0, 700.0),
+                (1440.0, 1440.0),
             ]
         );
 
-        // min_w > 1/2 must not get stuck at 1/2; must still reach 2/3.
+        // min_w > 2/3 must not get stuck at 2/3; must still advance through 1/2 and 1/3.
         let mut engine = Engine::default();
         let mut win = window();
-        let (p1, a1) = apply_clamped(&mut engine, &mut win, &screens, 1000.0, 5000.0);
-        assert_eq!((p1.width, a1.width), (960.0, 1000.0));
-        let (p2, a2) = apply_clamped(&mut engine, &mut win, &screens, 1000.0, 5000.0);
-        assert_eq!((p2.width, a2.width), (1280.0, 1280.0));
+        let (p1, a1) = apply_clamped(&mut engine, &mut win, &screens, 1350.0, 5000.0);
+        assert_eq!((p1.width, a1.width), (1280.0, 1350.0));
+        let (p2, a2) = apply_clamped(&mut engine, &mut win, &screens, 1350.0, 5000.0);
+        assert_eq!((p2.width, a2.width), (960.0, 1350.0));
 
-        // max_w == 1/2 must not loop between 1/2 and 2/3; must still reach 1/3.
+        // max_w == 1/2 clamps 2/3 to 1/2, so next press skips duplicate 1/2 and reaches 1/3.
         let mut engine = Engine::default();
         let mut win = window();
         let (p1, a1) = apply_clamped(&mut engine, &mut win, &screens, 0.0, 960.0);
-        assert_eq!((p1.width, a1.width), (960.0, 960.0));
+        assert_eq!((p1.width, a1.width), (1280.0, 960.0));
         let (p2, a2) = apply_clamped(&mut engine, &mut win, &screens, 0.0, 960.0);
-        assert_eq!((p2.width, a2.width), (1280.0, 960.0));
+        assert_eq!((p2.width, a2.width), (640.0, 640.0));
         let (p3, a3) = apply_clamped(&mut engine, &mut win, &screens, 0.0, 960.0);
-        assert_eq!((p3.width, a3.width), (640.0, 640.0));
+        assert_eq!((p3.width, a3.width), (1280.0, 960.0));
     }
 
     #[test]
@@ -1333,13 +1460,13 @@ mod tests {
             }
         );
 
-        // LeftHalf on screen 0 -> DisplayRight does not flag recenter.
+        // LeftHalf (⅔) on screen 0 -> DisplayRight preserves ⅔ and does not flag recenter.
         apply(&mut engine, WindowAction::LeftHalf, &mut win, &screens);
         assert_eq!(
             engine.plan(WindowAction::DisplayRight, &win, &screens),
             Plan::Move {
                 id: win.id,
-                target: Rect::new(1920.0, 0.0, 600.0, 860.0),
+                target: Rect::new(1920.0, 0.0, 800.0, 860.0),
                 recenter: false,
             }
         );
@@ -1352,7 +1479,7 @@ mod tests {
         let win = window();
 
         // One continuous hold on an empty desk walks side -> top corner -> maximize
-        // -> center cycle (1/2, 2/3, 1/3) -> maximize.
+        // -> center cycle (2/3, 1/2, 1/3) -> maximize.
         let r1 =
             engine.resolve_preview(ActionRequest::from_hotkey(WindowAction::RightHalf, Some(1)));
         assert_eq!(r1.target, ActionTarget::Action(WindowAction::RightHalf));

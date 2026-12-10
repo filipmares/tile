@@ -184,11 +184,11 @@ export type CycleSize =
 
 /** Cycle sizes in the canonical cycle order, with their labels. */
 export const CYCLE_SIZES: ReadonlyArray<{ id: CycleSize; label: string }> = [
-  { id: "one-half", label: "½" },
-  { id: "two-thirds", label: "⅔" },
   { id: "three-quarters", label: "¾" },
-  { id: "one-quarter", label: "¼" },
+  { id: "two-thirds", label: "⅔" },
+  { id: "one-half", label: "½" },
   { id: "one-third", label: "⅓" },
+  { id: "one-quarter", label: "¼" },
 ];
 
 /** `AnimationConfig` — how a window travels to its new frame. */
