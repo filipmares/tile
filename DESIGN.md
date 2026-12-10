@@ -205,7 +205,7 @@ Window bounds live in `apps/tile/src/window.rs` with single-column layouts in `a
 
 ## Elevation & Depth
 
-- macOS uses specular top highlights and grounded contact shadows (`--pane-shadow`, `--recessed-shadow`, `--pill-shadow`); Windows 11 uses crisp `1px` perimeter card bevels and bottom-weighted control borders; modal dialogs float over a `4px` blurred backdrop (`--dialog-shadow`).
+- macOS uses specular top highlights and grounded contact shadows (`--pane-shadow`, `--recessed-inset`, `--pill-shadow`); Windows 11 uses crisp `1px` perimeter card bevels and bottom-weighted control borders; modal dialogs float over a `4px` blurred backdrop using `var(--pane-shadow)` plus `0 20px 44px -14px rgba(0, 0, 0, 0.35)`.
 
 ## Shapes
 
