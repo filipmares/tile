@@ -190,113 +190,179 @@ expiry keep working, but new builds need a fresh certificate.
 > **Status: not enabled.** Windows releases currently ship unsigned. That is a
 > supported state, not a broken one — the build succeeds, the release notes say
 > the installer is unsigned, and the signature assertions are skipped rather than
-> passing vacuously. The cost is that users see an "Unknown publisher"
-> SmartScreen warning.
->
-> The Azure path is already wired and secret-gated: adding the six `AZURE_*`
-> secrets activates it with no code change, and removing them turns it off again.
-> Read [Choosing a provider](#choosing-a-provider) first — **SignPath Foundation
-> is the preferred direction**, and it is free.
+> passing vacuously. The cost is an "Unknown publisher" SmartScreen warning and
+> more exposure to Defender false positives: 0.9.0 was quarantined as
+> `Behavior:Win32/Persistence.A!ml` for registering itself to run at login.
 
-### Choosing a provider
+Windows builds are signed with
+[Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/)
+(formerly Trusted Signing), tracked in
+[#133](https://github.com/filipmares/tile/issues/133). It needs no hardware
+token, so it works unattended in CI, and the workflow is already wired for it:
+adding the six `AZURE_*` secrets turns signing on with no code change, and
+removing any one of them turns it off again.
 
-Two providers are worth considering. **SignPath Foundation is the preferred
-option** for this project: it is free for open-source software, and its
-certificate already carries SmartScreen reputation. **Azure Artifact Signing** is
-the alternative, and is the one currently wired into the workflow, so it can be
-switched on with nothing but secrets.
+### Before you start
 
-| | **SignPath Foundation** *(preferred)* | **Azure Artifact Signing** | **Unsigned** |
-| --- | --- | --- | --- |
-| Cost | Free for eligible OSS | ~$10/month | Free |
-| Publisher shown | *SignPath Foundation* | Your own validated identity | "Unknown publisher" |
-| SmartScreen reputation | Inherits reputation already accrued across many signed OSS projects | Starts at **zero**; earns trust as installs accumulate | None |
-| Lead time | Application and review | Identity validation | None |
-| Workflow impact | Signs on their HSM via an API rather than Tauri's `signCommand`; signing the `tile.exe` *inside* the installer needs their nested-artifact configuration, so it is a workflow change | Already wired — six secrets and it activates | None |
+- **A paid Azure subscription** — pay-as-you-go or an Enterprise Agreement.
+  Free, trial, sponsored, Visual Studio subscriber and other credit-based
+  subscriptions are rejected; removing a Visual Studio subscription's spending
+  limit does not change its offer type. The signing account cannot move to
+  another subscription later, so create it in the one you will keep.
+- **An eligible identity.** Individual developers must be in the United States
+  or Canada, and the subscription's *billing account* must be of type
+  **Individual**, because the certificate's name and address come from it. Its
+  legal name and sold-to address must match a government ID. Organizations can
+  validate in
+  [more countries](https://learn.microsoft.com/azure/artifact-signing/overview).
+- **About US$10 a month** for the Basic SKU.
+- **What users will see.** SmartScreen and UAC show the validated identity as
+  the publisher — for an individual, the developer's own name, not "Tile".
+  SmartScreen reputation starts at zero and builds with downloads. Artifact
+  Signing does not issue EV certificates, so nothing skips that wait.
 
-Two things are easy to get backwards:
+Identity validation has to happen in the portal. Everything else below uses the
+Azure CLI and its `artifact-signing` extension:
 
-- **The free option may clear SmartScreen warnings sooner than the paid one.**
-  Reputation attaches to the certificate, not to the project. A brand-new Azure
-  certificate has none; SignPath's is long-lived and widely used. Paying does not
-  buy you past the warning — only an EV certificate does that, and Azure Artifact
-  Signing does not issue those.
-- **The cost of SignPath is the publisher name**, not money. Windows tells users
-  the software is published by SignPath Foundation, which vouches for it on the
-  project's behalf. If having *your own* name on the binary matters, that is what
-  the Azure subscription buys.
+```sh
+az extension add --name artifact-signing
+az login
+az account set --subscription <subscription-id>
+```
 
-SignPath Foundation requires an OSI-approved licence, a public repository and
-free distribution. Tile meets all three (MIT, public, free), but the application
-is made in the maintainer's name and is subject to review.
+### 1. Create the signing account
 
-### Setting up Azure Artifact Signing
+```sh
+az provider register --namespace Microsoft.CodeSigning
+az group create --name tile-signing --location westus2
+az artifact-signing create --name <account> --resource-group tile-signing \
+  --location westus2 --sku Basic
+az artifact-signing show --name <account> --resource-group tile-signing \
+  --query accountUri --output tsv
+```
 
-The rest of this section covers Azure Artifact Signing (previously Azure Trusted
-Signing / Azure Code Signing), which is the provider the workflow is currently
-built around. Unlike a traditional OV certificate it needs no hardware token, so
-it works unattended in CI. Adopting SignPath instead would mean replacing the
-`signCommand` step with their submit-and-retrieve API integration.
+The account name is 3–24 characters and globally unique. The last command
+prints the account's **endpoint**, such as `https://wus2.codesigning.azure.net/`.
 
-### 1. Create the signing account and certificate profile
+### 2. Validate your identity
 
-Follow Microsoft's
-[quickstart](https://learn.microsoft.com/en-us/azure/trusted-signing/quickstart):
+Even a subscription owner needs the **Artifact Signing Identity Verifier** role
+to start a validation:
 
-1. Register the `Microsoft.CodeSigning` resource provider on the subscription.
-2. Create an **Artifact Signing account**. Note its **region endpoint** — it
-   looks like `https://wus2.codesigning.azure.net`.
-3. Complete **identity validation**. Both organization and individual identities
-   are supported; organizations validate faster, individuals need a government
-   ID. This is the step with a human in the loop, so start it early.
-4. Create a **certificate profile** of type **Public Trust**. Its name is the
-   `-c` argument the signing CLI takes.
+```sh
+az role assignment create \
+  --assignee "$(az ad signed-in-user show --query id --output tsv)" \
+  --role "Artifact Signing Identity Verifier" \
+  --scope "$(az artifact-signing show --name <account> --resource-group tile-signing --query id --output tsv)"
+```
 
-### 2. Create a service principal for GitHub Actions
+Then, in the portal, open the account ▸ **Identity validations** ▸ **New
+identity** ▸ **Public**, choose **Individual** (or **Organization**), and follow
+the prompts. Individual validation checks a government ID with Microsoft
+Authenticator on a phone. When the status reaches **Completed**, copy the
+validation's **ID**.
 
-In the Azure portal, **Microsoft Entra ID ▸ App registrations ▸ New
-registration**. From the app's overview page take the **Application (client) ID**
-and **Directory (tenant) ID**, then create a client secret under **Certificates &
-secrets ▸ New client secret**.
+### 3. Create the certificate profile
 
-Back on the Artifact Signing account, open **Access control (IAM)** and assign
-the app two roles:
+```sh
+az artifact-signing certificate-profile create --resource-group tile-signing \
+  --account-name <account> --name <profile> \
+  --profile-type PublicTrust --identity-validation-id <validation-id>
+```
 
-- **Trusted Signing Certificate Profile Signer** (named *Artifact Signing
-  Certificate Profile Signer* in newer portal builds) — scoped to the
-  certificate profile.
-- **Reader** — scoped to the signing account.
+The profile name is 5–100 characters.
 
-> The signing CLI that Tauri documents authenticates with a client secret, not
-> OIDC, which is why a secret is created here rather than a federated
-> credential. Rotate it on the schedule the portal suggests. If the project later
-> moves to a signing tool built on `Azure.Identity` — for example Microsoft's
-> `sign` CLI driving the Trusted Signing dlib — the client secret can be replaced
-> with a federated credential and `azure/login`.
+### 4. Create the service principal GitHub Actions signs as
 
-### 3. Add the repository secrets
+```sh
+account_id=$(az artifact-signing show --name <account> --resource-group tile-signing --query id --output tsv)
+az ad sp create-for-rbac --name tile-release-signing --years 1 \
+  --role "Artifact Signing Certificate Profile Signer" \
+  --scopes "$account_id/certificateProfiles/<profile>"
+az role assignment create --assignee <appId> --role Reader --scope "$account_id"
+```
+
+`create-for-rbac` prints `appId`, `password` and `tenant`; the `password` is
+shown only once. The signer role must be scoped to the certificate profile.
+Reader on the account lets the signing CLI's `az login` see the subscription.
+
+> The signing CLI authenticates with a client secret, not OIDC, which is why a
+> secret is created here rather than a federated credential. It expires after a
+> year: rotate it with `az ad app credential reset --id <appId> --years 1` and
+> update `AZURE_CLIENT_SECRET`. Moving to OIDC would mean replacing
+> `artifact-signing-cli` with `azure/login` driving Microsoft's signing dlib.
+
+### 5. Add the repository secrets
 
 | Secret | Value |
 | ------ | ----- |
-| `AZURE_CLIENT_ID` | Application (client) ID of the app registration |
-| `AZURE_CLIENT_SECRET` | Client secret value from step 2 |
-| `AZURE_TENANT_ID` | Directory (tenant) ID |
-| `AZURE_ARTIFACT_SIGNING_ENDPOINT` | Region endpoint, e.g. `https://wus2.codesigning.azure.net` |
-| `AZURE_ARTIFACT_SIGNING_ACCOUNT` | Artifact Signing account name |
+| `AZURE_CLIENT_ID` | `appId` from step 4 |
+| `AZURE_CLIENT_SECRET` | `password` from step 4 |
+| `AZURE_TENANT_ID` | `tenant` from step 4 |
+| `AZURE_ARTIFACT_SIGNING_ENDPOINT` | Endpoint from step 1 |
+| `AZURE_ARTIFACT_SIGNING_ACCOUNT` | Account name |
 | `AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE` | Certificate profile name |
 
-All six are required together. With any of them missing the workflow builds an
-unsigned installer, says so in the release notes, and skips the signature
-assertions — it never silently ships an unsigned build while claiming otherwise.
+Run `gh secret set <NAME>` for each; it prompts for the value, which keeps it out
+of your shell history.
 
-Signing is wired through Tauri's `bundle > windows > signCommand`, which the
-workflow writes into a generated `apps/tile/tauri.signing.conf.json` overlay and
-passes with `--config`. That indirection is deliberate: a `signCommand` committed
-to `tauri.conf.json` would make every local `tauri build` fail on a missing tool.
+All six are required together, and once all six exist **the next tag is
+signed** — so run step 6 before tagging. With any of them missing the workflow
+builds an unsigned installer, says so in the release notes, and skips the
+signature assertions; it never ships an unsigned build while claiming
+otherwise.
+
+### 6. Validate signing without publishing
+
+[`windows-signing-check.yml`](../.github/workflows/windows-signing-check.yml)
+builds, signs and verifies the Windows installer the way a release does, without
+going near a GitHub Release:
+
+```sh
+gh workflow run windows-signing-check.yml --ref main
+gh run list --workflow=windows-signing-check.yml --limit 1   # note the run ID
+gh run watch <run-id>
+gh run download <run-id> --name tile-signed-installer --dir tile-signed-installer
+```
+
+It is non-publishing by construction: its token is read-only, so it cannot
+create or edit a release even by mistake. It fails if any secret is missing,
+signs through the same composite action as `release.yml`, runs the same
+verification script with signatures required, and keeps the signed installer as
+a run artifact for three days. Updater artifacts are switched off, so the
+updater key is not needed.
+
+`gh run download` does not add the Mark of the Web, and Windows only runs its
+downloaded-file checks on files that carry it. Mark the installer as coming from
+the Internet zone, as a browser download would, before you launch it:
+
+```powershell
+Get-ChildItem tile-signed-installer -Filter *.exe |
+  ForEach-Object { Set-Content $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+```
+
+Run the marked installer from Explorer and confirm the security prompt names
+your validated identity rather than "Unknown publisher". Then cut the next
+release as usual. Once a signed release has shipped, remove the "unsigned"
+caveats from `README.md` and `PRODUCT.md`.
+
+### Turning signing off
+
+Delete any one secret, for example `gh secret delete AZURE_CLIENT_SECRET`. The
+next tag builds unsigned again. A release whose signing *fails* does not fall
+back to unsigned: it stays a draft until the cause is fixed.
+
+### How it is wired
+
+The [`configure-windows-signing`](../.github/actions/configure-windows-signing/action.yml)
+action installs a pinned `artifact-signing-cli` and writes Tauri's
+`bundle > windows > signCommand` into a generated
+`apps/tile/tauri.signing.conf.json` overlay, which the build passes with
+`--config`. That indirection is deliberate: a `signCommand` committed to
+`tauri.conf.json` would make every local `tauri build` fail on a missing tool.
 Going through `signCommand` rather than signing the finished `.exe` afterwards
 also means the `tile.exe` *inside* the installer is signed, which is where the
 publisher name in the SmartScreen and Defender prompts comes from.
-
 ## What the workflow verifies
 
 Silent signing failures are the main hazard: an unsigned build looks identical
@@ -316,7 +382,9 @@ so the workflow submits the `.dmg` to `notarytool` and staples it separately.
 Without that, mounting a quarantined disk image forces Gatekeeper into an online
 check that fails outright when the user is offline.
 
-**Windows** — the job runs the installer the way a user would:
+**Windows** — the job runs the installer the way a user would, using
+[`verify-windows-installer.ps1`](../.github/scripts/verify-windows-installer.ps1),
+which the [signing check](#6-validate-signing-without-publishing) runs too:
 
 - silent install (`/S`) exits cleanly
 - an Add/Remove Programs entry named `Tile` exists, carries an
@@ -333,6 +401,10 @@ there is nothing to assert otherwise:
 - the installer's Authenticode signature is `Valid` and timestamped
 - the installed `tile.exe` is itself signed — catching the case where the
   installer was signed but the binary inside it was not
+
+The installed `uninstall.exe` signature is also reported, but an unsigned one is
+only a warning: users never launch it from a download, so it does not change
+what SmartScreen shows them.
 
 **Both** — every uploaded artifact gets a
 [build provenance attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations),
@@ -424,10 +496,31 @@ Accessibility**.
 
 ### Windows
 
+**Creating the signing account fails because the subscription is not
+supported** — Artifact Signing rejects free, trial, sponsored and Visual Studio
+subscriptions. Check the offer:
+
+```sh
+az rest --url "https://management.azure.com/subscriptions/<subscription-id>?api-version=2022-12-01" \
+  --query subscriptionPolicies.quotaId
+```
+
+A `PayAsYouGo_…` quota ID is eligible; `MSDN_…` or `FreeTrial_…` is not, and the
+fix is a new pay-as-you-go subscription.
+
+**Identity validation offers no Individual option, or rejects the details** —
+the subscription's billing account is not of type Individual, is outside the
+United States or Canada, or its legal name and sold-to address do not match the
+government ID. Check them under **Cost Management + Billing ▸ Properties**.
+
+**`No subscriptions found` from the signing CLI** — the service principal can
+sign but cannot see the subscription. Grant it Reader on the signing account
+(step 4).
+
 **A 403 or "certificate profile not found" from the signing CLI** — the service
-principal is missing the *Certificate Profile Signer* role, or it was assigned at
-the wrong scope. It must be granted on the certificate profile itself, not only
-on the resource group.
+principal is missing the *Artifact Signing Certificate Profile Signer* role, or
+it was assigned at the wrong scope. It must be granted on the certificate
+profile itself, not only on the resource group.
 
 **`AADSTS7000215: Invalid client secret provided`** — `AZURE_CLIENT_SECRET` holds
 the secret's *ID* rather than its *value*, or the secret has expired. The value is
