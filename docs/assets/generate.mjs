@@ -545,7 +545,7 @@ function renderSizeCycleSvg(themeName) {
   body.push(
     `  <g>`,
     `    <rect x="24.75" y="381.75" width="14.5" height="10.5" rx="2.5" fill="none" stroke="${t.ghostStroke}" stroke-opacity="${t.ghostOpacity}" stroke-width="1.2" stroke-dasharray="3 2"/>`,
-    `    <text x="46" y="391" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.textDim}">Dashed outline shows the next press in the cycle (configurable in Settings → Behaviour)</text>`,
+    `    <text x="46" y="391" font-family="${esc(FONT_STACK)}" font-size="11.5" fill="${t.textDim}">Dashed outline shows the next press in the cycle (configurable in Settings → Repeat press)</text>`,
     `  </g>`
   );
 

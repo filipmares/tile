@@ -1,33 +1,33 @@
 # Window Tiling
 
-Language for placing and sizing windows through keyboard shortcuts.
+Domain terms for keyboard-driven window placement.
 
 ## Language
 
 **Base modifier**:
-The modifier-key combination held while giving Tile a window-placement command.
-_Avoid_: Super combo (which can be confused with the Super/Windows key)
+Modifier combination held for window placement commands.
+_Avoid_: Super combo
 
 **Display modifier**:
-The modifier-key combination held while giving Tile a command to move a window to another display.
+Modifier combination held to move a window to another display.
 _Avoid_: Throw modifier, monitor modifier
 
 **Side placement**:
-A full-height window placement anchored to the left or right edge of the available screen area.
+Full-height placement anchored to the left or right work-area edge.
 _Avoid_: Side snap
 
 **Corner placement**:
-A half-height window placement anchored to a top or bottom corner of the available screen area. Its width can vary; a corner placement is not necessarily a quarter of the screen.
-_Avoid_: Quarter (when referring to corners of varying widths)
+Half-height placement anchored to a top or bottom corner at any cycle width.
+_Avoid_: Quarter
 
 **Corner composition**:
-A single-hold gesture with the base modifier where a side placement followed by the maximize or restore key turns the window into a corner placement on that side.
+Single-hold gesture (`Base` + side key, then maximize/restore key) that steps vertically through corners.
 
 **Center column**:
-A full-height window placement centered horizontally in the available screen area, with a variable width.
-_Avoid_: Center (which can also mean repositioning a window without resizing it)
+Full-height placement centered horizontally at a cycle width.
+_Avoid_: Center
 
 **Size cycle**:
-The ordered sequence of screen fractions a placement steps through when its shortcut is repeated.
+Ordered sequence of screen widths (`⅔ → ½ → ⅓` by default) stepped through on repeated presses.
 _Avoid_: Fractional sizing, size presets
 

@@ -1,126 +1,79 @@
 # Contributing to Tile
 
-Thanks for your interest in Tile! Contributions of all kinds are welcome — bug
-reports, documentation fixes, and code.
+Focused pull requests for bugs, documentation, and features are welcome. Contributions are licensed under the [MIT License](LICENSE).
 
-## Ground rules
+## Architecture
 
-- Be respectful and constructive.
-- Keep pull requests focused; small, reviewable changes merge faster.
-- By contributing, you agree that your contributions are licensed under the
-  [MIT License](LICENSE).
+| Crate / path | Responsibility |
+| --- | --- |
+| `crates/tile-core` | Pure, platform-independent geometry, actions, config, and `Engine`. |
+| `crates/tile-platform` | Trait-isolated macOS and Windows backends, plus an `unsupported` fallback. |
+| `apps/tile` | Thin [Tauri v2](https://v2.tauri.app/) shell + vanilla TypeScript/Vite UI (see [`DESIGN.md`](DESIGN.md)). |
 
-## Project layout
+```mermaid
+flowchart TD
+    app["apps/tile<br/>(Tauri v2 shell + Vite UI)"]
+    platform["crates/tile-platform<br/>(Windows / macOS backends + fallback)"]
+    core["crates/tile-core<br/>(pure geometry, actions, config)"]
 
-Tile is a Cargo workspace with a deliberately layered design:
+    app --> platform
+    app --> core
+    platform --> core
+```
 
-| Crate / path         | Responsibility                                                    |
-| -------------------- | ----------------------------------------------------------------- |
-| `crates/tile-core`   | Pure, platform-independent logic (geometry, actions, config).     |
-| `crates/tile-platform` | OS backends (Windows / macOS) behind traits, plus a fallback.   |
-| `apps/tile`          | Thin [Tauri v2](https://v2.tauri.app/) desktop shell + Vite UI.   |
+Keep `tile-core` free of platform or I/O code so window placement stays pure and unit-testable on any host (including Linux CI).
 
-Keep `tile-core` free of any platform or I/O code — that is what makes the
-behaviour of the app testable on any host, including Linux CI.
+## Prerequisites & checks
 
-## Prerequisites
-
-- **Rust** (stable) — install via [rustup](https://rustup.rs/).
-- **Node.js 18+** and npm — for the frontend under `apps/tile/ui`.
-- **Windows:** Visual Studio C++ Build Tools + Windows SDK (for `link.exe`) and
-  the WebView2 runtime.
+- **Rust** (stable via [rustup](https://rustup.rs/); no nightly-only tooling) and **Node.js 20.19+ (or 22.12+)**.
+- **Windows:** VS C++ Build Tools + Windows SDK + WebView2 runtime.
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`).
 
-## Development workflow
-
-Before opening a pull request, run the same checks CI runs:
+Run the same checks as [CI](.github/workflows/ci.yml) before opening a PR:
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-```
-
-For the desktop app:
-
-```sh
-cd apps/tile/ui && npm ci && npm run build
+cd apps/tile/ui && npm ci && node scripts/check-tauri-versions.mjs && npm run build && cd ../../..
 cargo build --workspace
 ```
 
-> **Note:** CI is the only place the macOS build is compiled if you are working
-> on Windows (and vice versa). Push early and watch the
-> [CI workflow](.github/workflows/ci.yml) — `cargo clippy --all-targets` is what
-> catches breakage inside the other platform's `#[cfg]` and `#[cfg(test)]` code.
+Optional cross-checks and Windows live desktop smoke helpers *(these move real windows)*:
 
-## Manual QA checklist
+```sh
+rustup target add aarch64-apple-darwin
+cargo check -p tile-platform --target aarch64-apple-darwin --tests
 
-CI cannot see the UI. Before merging a change to a window or its styles, check
-by hand:
+cargo run --example live_smoke -p tile-platform   # Windows only
+cargo run --example live_hotkey -p tile-platform  # Windows only
+```
 
-- **150% and 200% display scaling**, and 200% zoom or large text: open
-  Settings, Welcome, Update and About at each window's minimum size. Nothing
-  may clip, overlap or scroll sideways. `npm run dev` in `apps/tile/ui` with
-  browser zoom at 200% and the viewport at the window's minimum size (see
-  `apps/tile/src/window.rs`) is a quick stand-in.
-- Light and dark appearance, and with reduced motion turned on.
-- Keyboard only: every control is reachable and shows a focus ring.
+Push early so CI compiles the other OS's `#[cfg]` and `#[cfg(test)]` paths.
 
 ## Development builds
 
-Every build that is not produced by the release workflow is a **development
-build** — including a local `tauri build`, which is a release *profile* but not
-an installed app. `debug_assertions` cannot tell those apart, so provenance is
-decided by the `TILE_BUILD_KIND` environment variable, which only
-[`release.yml`](.github/workflows/release.yml) sets (`installed`). Anything
-else — unset, empty, misspelled — is classified as a development build, so a
-broken CI variable degrades a release rather than letting a checkout act like
-one.
+By default (`TILE_BUILD_KIND` unset or != `installed`, resolved in [`apps/tile/src/build_kind.rs`](apps/tile/src/build_kind.rs); CI release and signing workflows set `TILE_BUILD_KIND=installed`), Tile runs as a **development build**:
 
-Classification and everything that hangs off it live in
-[`apps/tile/src/build_kind.rs`](apps/tile/src/build_kind.rs); the kind is
-resolved once at startup and stored on `AppState`. A development build:
+- Reads and writes settings in a separate `Tile-Development` directory.
+- Persists `launchOnLogin` without modifying the OS login item (`apps/tile/src/autostart.rs`).
+- Labels itself *(Development)* in the tray and Settings UI.
 
-- reads and writes its config in a separate `Tile-Development` directory, so it
-  cannot clobber the config of an installed Tile;
-- never enables or disables the OS login item — the `launchOnLogin` preference
-  is still persisted, just not applied (see `apps/tile/src/autostart.rs`);
-- labels itself in the tray menu, the tray tooltip, the settings window title
-  and a panel in the settings UI.
-
-If you add behaviour that should differ between the two, add a method to
-`BuildKind` rather than branching on the enum at the call site, and cover it
-with a unit test — the classification, directory-name and label logic are all
-pure and tested in `build_kind.rs`.
-
-To exercise the installed path locally from the repository root, build with the
-variable set:
+Put any new build-kind behavior on `BuildKind` with a unit test rather than branching at call sites. To test installed behavior locally (uses the real config directory and login item):
 
 ```sh
-cd apps/tile && TILE_BUILD_KIND=installed ./ui/node_modules/.bin/tauri build
+cd apps/tile && TILE_BUILD_KIND=installed ./ui/node_modules/.bin/tauri build --no-sign
 ```
 
-Note that it will then use, and write to, the real config directory and the real
-login item.
+## Manual UI checks
 
-## Formatting and lints
+For UI or styling changes, verify at each window's minimum size (`apps/tile/src/window.rs`):
 
-- Rust code is formatted with `rustfmt` (see `rustfmt.toml`) and must be
-  warning-free under `clippy` with `-D warnings`.
-- Please do not introduce nightly-only tooling; CI runs the stable toolchain.
+- **150% and 200% display scaling / zoom** across Settings, Welcome, Software Update, and About (no clipping, overlap, or horizontal scroll).
+- **Light and dark appearance**, and with **reduced motion** enabled.
+- **Keyboard-only navigation**: every control is reachable and shows a focus ring.
 
-## Commit messages
+## Releasing & bug reports
 
-Write clear, imperative commit messages (e.g. "Add center-window action").
-
-## Releasing
-
-Maintainers cut releases by pushing a `v*` tag. The signing, notarization and
-publishing steps are documented in [`docs/RELEASING.md`](docs/RELEASING.md).
-
-## Reporting bugs
-
-Open an issue using the templates in
-[`.github/ISSUE_TEMPLATE`](.github/ISSUE_TEMPLATE). Include your OS and version,
-what you expected, and what happened, and attach the relevant part of Tile's
-log (see [Logs and troubleshooting](README.md#logs-and-troubleshooting)).
+- Releases are cut by pushing a `v*` tag — see [`docs/RELEASING.md`](docs/RELEASING.md).
+- Report bugs via [`.github/ISSUE_TEMPLATE`](.github/ISSUE_TEMPLATE) with OS/version details and relevant logs ([Logs and troubleshooting](README.md#logs-and-troubleshooting)).
