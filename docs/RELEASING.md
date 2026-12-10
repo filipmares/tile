@@ -322,7 +322,7 @@ going near a GitHub Release:
 gh workflow run windows-signing-check.yml --ref main
 gh run list --workflow=windows-signing-check.yml --limit 1   # note the run ID
 gh run watch <run-id>
-gh run download <run-id> --name tile-signed-installer
+gh run download <run-id> --name tile-signed-installer --dir tile-signed-installer
 ```
 
 It is non-publishing by construction: its token is read-only, so it cannot
@@ -332,8 +332,17 @@ verification script with signatures required, and keeps the signed installer as
 a run artifact for three days. Updater artifacts are switched off, so the
 updater key is not needed.
 
-Run the downloaded installer from Explorer and confirm the SmartScreen dialog
-names your validated identity rather than "Unknown publisher". Then cut the next
+`gh run download` does not add the Mark of the Web, and Windows only runs its
+downloaded-file checks on files that carry it. Mark the installer as coming from
+the Internet zone, as a browser download would, before you launch it:
+
+```powershell
+Get-ChildItem tile-signed-installer -Filter *.exe |
+  ForEach-Object { Set-Content $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+```
+
+Run the marked installer from Explorer and confirm the security prompt names
+your validated identity rather than "Unknown publisher". Then cut the next
 release as usual. Once a signed release has shipped, remove the "unsigned"
 caveats from `README.md` and `PRODUCT.md`.
 
