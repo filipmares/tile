@@ -40,13 +40,12 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use tile_core::{
-    ActionTarget, AnimationConfig, AnimationParams, Animator, Config, Engine, Hotkey, KeyCode,
-    Modifiers, Plan, Rect, Screen, ShortcutGroup, WindowAction, WindowId, WindowRollback,
-    WindowSnapshot,
+    ActionTarget, AnimationConfig, AnimationParams, Animator, Config, Engine, Modifiers, Plan,
+    Rect, Screen, ShortcutGroup, WindowAction, WindowId, WindowRollback, WindowSnapshot,
 };
 use tile_platform::{
-    AnimationSession, HotkeyApplyReport, HotkeyBackend, HotkeyBinding, HotkeyCaptureListener,
-    PermissionStatus, PlatformError, WindowBackend,
+    AnimationSession, HotkeyApplyReport, HotkeyBackend, HotkeyBinding, PermissionStatus,
+    PlatformError, WindowBackend,
 };
 
 use crate::animate::{self, Interruption, Pacer, SleepPacer};
@@ -507,16 +506,6 @@ impl AppState {
     }
 
     #[cfg(test)]
-    pub fn set_key(
-        &self,
-        action: WindowAction,
-        key: Option<KeyCode>,
-        replace: &[WindowAction],
-    ) -> Result<Config, SettingsError> {
-        self.settings_transaction().set_key(action, key, replace)
-    }
-
-    #[cfg(test)]
     pub fn set_group_modifiers(
         &self,
         group: ShortcutGroup,
@@ -593,15 +582,6 @@ impl AppState {
         lock(&self.menu_notice_limiter).allow()
     }
 
-    /// Starts (`Some`) or stops (`None`) native capture for the shortcut
-    /// recorder. Returns whether the backend is capturing.
-    pub fn set_hotkey_capture(
-        &self,
-        listener: Option<HotkeyCaptureListener>,
-    ) -> Result<bool, PlatformError> {
-        lock(&self.hotkeys).set_capture(listener)
-    }
-
     /// Releases OS hotkeys. Called on shutdown.
     pub fn shutdown_hotkeys(&self) {
         lock(&self.hotkeys).shutdown();
@@ -633,33 +613,6 @@ impl SettingsTransaction<'_> {
         self.state.commit_config(true, |config, undo| {
             *undo = None;
             mutate(config);
-            Ok(())
-        })
-    }
-
-    /// Assigns `key` to `action` under its group's modifier as one config
-    /// change. Other actions holding the resulting hotkey are cleared in the
-    /// same write only if every one of them is in `replace`.
-    pub fn set_key(
-        &self,
-        action: WindowAction,
-        key: Option<KeyCode>,
-        replace: &[WindowAction],
-    ) -> Result<Config, SettingsError> {
-        self.state.commit_config(true, |config, undo| {
-            if let Some(k) = key {
-                let hk = Hotkey::new(config.group_modifiers(action.group()), k);
-                let holders = config.actions_using(hk, action);
-                if holders.iter().any(|holder| !replace.contains(holder)) {
-                    let names: Vec<_> = holders.iter().map(|a| a.label()).collect();
-                    return Err(SettingsError::shortcut_taken(format!(
-                        "{hk} is already used by {}",
-                        names.join(", ")
-                    )));
-                }
-            }
-            *undo = None;
-            config.set_key(action, key);
             Ok(())
         })
     }
@@ -3015,60 +2968,6 @@ mod tests {
                 .enabled
         );
         assert_eq!(applies.load(Ordering::Relaxed), 1);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// A key held by another action in the same modifier group is only moved
-    /// when the user chose Replace; otherwise nothing is written or applied.
-    #[test]
-    fn binding_a_taken_key_needs_replace() {
-        let dir =
-            std::env::temp_dir().join(format!("tile-taken-{}-{}", std::process::id(), line!()));
-        std::fs::create_dir_all(&dir).unwrap();
-
-        let (state, applies) = state_counting_applies(&dir, false);
-        let before = state.config();
-        let left_key = before.key(WindowAction::LeftHalf).unwrap();
-
-        let err = state
-            .set_key(WindowAction::CenterHalf, Some(left_key), &[])
-            .unwrap_err();
-        assert_eq!(
-            err.kind,
-            crate::settings_error::SettingsErrorKind::ShortcutTaken
-        );
-        assert_eq!(state.config(), before);
-        assert_eq!(applies.load(Ordering::Relaxed), 0);
-
-        let err = state
-            .set_key(
-                WindowAction::CenterHalf,
-                Some(left_key),
-                &[WindowAction::RightHalf],
-            )
-            .unwrap_err();
-        assert_eq!(
-            err.kind,
-            crate::settings_error::SettingsErrorKind::ShortcutTaken
-        );
-        assert_eq!(state.config(), before);
-
-        let config = state
-            .set_key(
-                WindowAction::CenterHalf,
-                Some(left_key),
-                &[WindowAction::LeftHalf],
-            )
-            .unwrap();
-        assert_eq!(config.key(WindowAction::CenterHalf), Some(left_key));
-        assert_eq!(config.key(WindowAction::LeftHalf), None);
-        assert_eq!(applies.load(Ordering::Relaxed), 1);
-
-        // Clearing or rebinding the same key to its own action is never a conflict.
-        state
-            .set_key(WindowAction::CenterHalf, Some(left_key), &[])
-            .unwrap();
-        state.set_key(WindowAction::CenterHalf, None, &[]).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

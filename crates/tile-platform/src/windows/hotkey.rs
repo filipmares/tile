@@ -44,7 +44,7 @@ use windows::Win32::System::RemoteDesktop::{
 };
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
-use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetLastInputInfo, RegisterHotKey, SendInput, UnregisterHotKey,
     HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
@@ -59,11 +59,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_SHIFT, VK_SPACE, VK_SUBTRACT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KillTimer, PeekMessageW,
-    PostThreadMessageW, RegisterClassExW, SetTimer, SetWindowsHookExW, TranslateMessage,
-    UnhookWindowsHookEx, UnregisterClassW, DEVICE_NOTIFY_WINDOW_HANDLE, HC_ACTION, HHOOK,
-    KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, MSG, PBT_APMRESUMEAUTOMATIC,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+    KillTimer, PeekMessageW, PostThreadMessageW, RegisterClassExW, SetTimer, SetWindowsHookExW,
+    TranslateMessage, UnhookWindowsHookEx, UnregisterClassW, DEVICE_NOTIFY_WINDOW_HANDLE,
+    HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, MSG, PBT_APMRESUMEAUTOMATIC,
     PBT_POWERSETTINGCHANGE, PM_NOREMOVE, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP,
     WM_POWERBROADCAST, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSEXW,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT,
@@ -71,8 +70,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::{
-    HotkeyApplyReport, HotkeyBackend, HotkeyBinding, HotkeyBindingStatus, HotkeyCaptureListener,
-    HotkeyRoute, HotkeyStatusListener, PlatformError, Result,
+    HotkeyApplyReport, HotkeyBackend, HotkeyBinding, HotkeyBindingStatus, HotkeyRoute,
+    HotkeyStatusListener, PlatformError, Result,
 };
 
 const COMMAND_MESSAGE: u32 = WM_APP + 0x544;
@@ -128,9 +127,6 @@ struct HookBinding {
 struct HookDispatch {
     sender: Sender<ActionRequest>,
     bindings: Vec<HookBinding>,
-    /// Set while the shortcut recorder is open; see
-    /// [`HotkeyBackend::set_capture`].
-    capture: Option<HotkeyCaptureListener>,
     /// True while single-hold corner composition needs modifier-release
     /// tracking from the low-level keyboard hook.
     compose_active: bool,
@@ -190,66 +186,43 @@ impl HookDiagnostics {
     }
 }
 
-enum HookDiagnostic {
-    Summary {
-        context: &'static str,
-        sample: HookDiagnostics,
-        capture_active: bool,
-        hook_installed: bool,
-        tracked_swallowed: u32,
-        tracked_captured: u32,
-    },
-    CaptureChanged(bool),
+struct HookDiagnosticSummary {
+    context: &'static str,
+    sample: HookDiagnostics,
+    hook_installed: bool,
+    tracked_swallowed: u32,
 }
 
-impl HookDiagnostic {
+impl HookDiagnosticSummary {
     fn log(self, age: Duration) {
-        match self {
-            Self::Summary {
-                context,
-                sample,
-                capture_active,
-                hook_installed,
-                tracked_swallowed,
-                tracked_captured,
-            } => log::debug!(
-                "Windows keyboard hook summary ({context}): events={}, swallowed={}, tile_tagged={}, \
-                 alt_tab_down={}, alt_tab_swallowed={}, \
-                 max_handling_us={}, max_downstream_us={}, capture_active={capture_active}, \
-                 hook_installed={hook_installed}, tracked_swallowed={tracked_swallowed}, \
-                 tracked_captured={tracked_captured}, sample_age_ms={}",
-                sample.events,
-                sample.swallowed,
-                sample.tile_tagged,
-                sample.alt_tab_down,
-                sample.alt_tab_swallowed,
-                sample.max_handling.as_micros(),
-                sample.max_downstream.as_micros(),
-                age.as_millis(),
-            ),
-            Self::CaptureChanged(active) => {
-                let state = if active {
-                    "started (Tile-foreground only)"
-                } else {
-                    "stopped"
-                };
-                log::info!(
-                    "Windows shortcut capture {state} (sample_age_ms={})",
-                    age.as_millis()
-                );
-            }
-        }
+        log::debug!(
+            "Windows keyboard hook summary ({}): events={}, swallowed={}, tile_tagged={}, \
+             alt_tab_down={}, alt_tab_swallowed={}, \
+             max_handling_us={}, max_downstream_us={}, \
+             hook_installed={}, tracked_swallowed={}, sample_age_ms={}",
+            self.context,
+            self.sample.events,
+            self.sample.swallowed,
+            self.sample.tile_tagged,
+            self.sample.alt_tab_down,
+            self.sample.alt_tab_swallowed,
+            self.sample.max_handling.as_micros(),
+            self.sample.max_downstream.as_micros(),
+            self.hook_installed,
+            self.tracked_swallowed,
+            age.as_millis(),
+        );
     }
 }
 
 struct HookDiagnosticLogger {
-    sender: SyncSender<(HookDiagnostic, Instant, u64)>,
+    sender: SyncSender<(HookDiagnosticSummary, Instant, u64)>,
     dropped: u64,
 }
 
 impl HookDiagnosticLogger {
     fn spawn() -> std::io::Result<Self> {
-        let (sender, reports) = mpsc::sync_channel::<(HookDiagnostic, Instant, u64)>(8);
+        let (sender, reports) = mpsc::sync_channel::<(HookDiagnosticSummary, Instant, u64)>(8);
         // Do not join the logging worker: its sink may be blocked.
         thread::Builder::new()
             .name("tile-hotkey-diagnostics".into())
@@ -264,7 +237,7 @@ impl HookDiagnosticLogger {
         Ok(Self { sender, dropped: 0 })
     }
 
-    fn submit(&mut self, report: HookDiagnostic) {
+    fn submit(&mut self, report: HookDiagnosticSummary) {
         if self
             .sender
             .try_send((report, Instant::now(), self.dropped))
@@ -273,12 +246,6 @@ impl HookDiagnosticLogger {
             self.dropped = 0;
         } else {
             self.dropped = self.dropped.saturating_add(1);
-        }
-    }
-
-    fn capture_changed(&mut self, was_active: bool, active: bool) {
-        if was_active != active {
-            self.submit(HookDiagnostic::CaptureChanged(active));
         }
     }
 }
@@ -303,11 +270,6 @@ fn hotkey_request(modifiers: Option<Modifiers>, action: WindowAction) -> ActionR
 
 static SWALLOWED_KEYS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 static HELD_KEYS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
-/// Keys the shortcut recorder captured and that are still down. Kept apart
-/// from [`SWALLOWED_KEYS`] so ending capture or applying the new binding —
-/// both of which clear transient keys — cannot hand a held chord's
-/// auto-repeats to the shell or to the binding just recorded.
-static CAPTURED_KEYS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 static LAST_KEY_DOWN: [AtomicU32; 512] = [const { AtomicU32::new(0) }; 512];
 /// Tick (`GetTickCount` base) of the last event the hook observed.
 static HOOK_LAST_EVENT: AtomicU32 = AtomicU32::new(0);
@@ -380,7 +342,6 @@ fn now_tick() -> u32 {
 struct KeyTracker<'a> {
     swallowed: &'a [AtomicU64; 8],
     held: &'a [AtomicU64; 8],
-    captured: &'a [AtomicU64; 8],
     last_down: &'a [AtomicU32; 512],
 }
 
@@ -389,7 +350,6 @@ impl KeyTracker<'static> {
         Self {
             swallowed: &SWALLOWED_KEYS,
             held: &HELD_KEYS,
-            captured: &CAPTURED_KEYS,
             last_down: &LAST_KEY_DOWN,
         }
     }
@@ -423,19 +383,6 @@ fn key_down_verdict(
         return KeyVerdict::Pass;
     }
     let last_down = &tracker.last_down[key_index(vk, extended)];
-    // A chord the recorder captured stays claimed until its key-up, so a
-    // press held past the end of recording neither leaks its auto-repeats
-    // nor fires the binding it was just recorded for.
-    if key_bit_is_set(tracker.captured, vk, extended) {
-        if tick_elapsed(now, last_down.load(Ordering::Relaxed)) <= STALE_KEY_MS {
-            last_down.store(now, Ordering::Relaxed);
-            return KeyVerdict::Swallow {
-                action: None,
-                suppress_start_menu: false,
-            };
-        }
-        take_key_bit(tracker.captured, vk, extended);
-    }
     let mods = modifiers();
     let matched = match_binding_in(bindings, vk, extended, mods);
 
@@ -467,8 +414,7 @@ fn key_down_verdict(
 /// Returns whether the hook swallows a key-up (only for keys it claimed).
 fn key_up_verdict(vk: u16, extended: bool, tracker: &KeyTracker<'_>) -> bool {
     take_key_bit(tracker.held, vk, extended);
-    let captured = take_key_bit(tracker.captured, vk, extended);
-    take_key_bit(tracker.swallowed, vk, extended) | captured
+    take_key_bit(tracker.swallowed, vk, extended)
 }
 
 /// Why the owner thread is re-arming the hotkey machinery.
@@ -708,10 +654,6 @@ enum Command {
         deadline: Instant,
         control: std::sync::Arc<ApplyControl>,
         reply: Sender<Result<HotkeyApplyReport>>,
-    },
-    Capture {
-        listener: Option<HotkeyCaptureListener>,
-        reply: Sender<Result<bool>>,
     },
     Shutdown,
 }
@@ -1062,20 +1004,6 @@ impl HotkeyBackend for WindowsHotkeyBackend {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(listener);
     }
 
-    fn set_capture(&mut self, listener: Option<HotkeyCaptureListener>) -> Result<bool> {
-        let (reply_tx, reply_rx) = mpsc::channel();
-        self.commands
-            .send(Command::Capture {
-                listener,
-                reply: reply_tx,
-            })
-            .map_err(|e| PlatformError::os("queue hotkey capture", e.to_string()))?;
-        self.wake_owner()?;
-        reply_rx
-            .recv_timeout(COMMAND_TIMEOUT)
-            .map_err(|e| PlatformError::os("hotkey capture", e.to_string()))?
-    }
-
     fn shutdown(&mut self) {
         if self.shutdown_done {
             return;
@@ -1144,7 +1072,6 @@ fn owner_thread_main(
             *dispatch.borrow_mut() = Some(HookDispatch {
                 sender: events,
                 bindings: Vec::new(),
-                capture: None,
                 compose_active: false,
             });
         });
@@ -1219,13 +1146,6 @@ fn await_start(commands: &Receiver<Command>, cancelled: &AtomicBool) -> bool {
             )));
             false
         }
-        Ok(Command::Capture { reply, .. }) => {
-            let _ = reply.send(Err(PlatformError::os(
-                "hotkey thread startup",
-                "received capture before startup acknowledgement",
-            )));
-            false
-        }
         Ok(Command::Shutdown) | Err(_) => false,
     }
 }
@@ -1257,11 +1177,6 @@ fn drain_commands(commands: &Receiver<Command>, owner: &mut OwnerState) -> bool 
                 if failed {
                     owner.publish_status();
                 }
-            }
-            Command::Capture { listener, reply } => {
-                let result = owner.set_capture(listener);
-                owner.sync_watchdog();
-                let _ = reply.send(result);
             }
             Command::Shutdown => return false,
         }
@@ -1889,53 +1804,6 @@ impl OwnerState {
         self.hook.is_some() || hook_in_use()
     }
 
-    /// Starts or stops capture for the shortcut recorder. Capture needs the
-    /// hook even when no binding does, so it installs one on demand and
-    /// removes it again afterwards if nothing else still uses it.
-    fn set_capture(&mut self, listener: Option<HotkeyCaptureListener>) -> Result<bool> {
-        let start = listener.is_some();
-        let was_active = capture_active();
-        if was_active != start {
-            self.log_hook_diagnostics("before capture change");
-        }
-        set_hook_capture(listener)?;
-        if start {
-            if self.hook.is_none() {
-                // Without a hook no key-up was seen, so earlier captures
-                // cannot still be held as far as we can tell.
-                clear_key_bits(&CAPTURED_KEYS);
-                if let Err(err) = self.install_hook() {
-                    let _ = set_hook_capture(None);
-                    return Err(err);
-                }
-                log::debug!("Windows keyboard hook installed for the shortcut recorder");
-            }
-        } else {
-            if !hook_in_use() {
-                if let Some(hook) = self.hook {
-                    // Keep the handle (and the drain state) unless Windows
-                    // confirms removal, as the apply path does.
-                    match unsafe { UnhookWindowsHookEx(hook) } {
-                        Ok(()) => {
-                            self.hook = None;
-                            self.sync_composer();
-                            // No hook will see these keys' key-ups any more.
-                            clear_key_bits(&CAPTURED_KEYS);
-                        }
-                        Err(err) => log::warn!(
-                            "could not remove the recorder keyboard hook: {}",
-                            err.message()
-                        ),
-                    }
-                }
-            }
-        }
-        if let Some(logger) = &mut self.diagnostics {
-            logger.capture_changed(was_active, start);
-        }
-        Ok(start)
-    }
-
     fn log_hook_diagnostics(&mut self, context: &'static str) {
         let sample =
             HOOK_DIAGNOSTICS.with(|diagnostics| diagnostics.replace(HookDiagnostics::default()));
@@ -1943,16 +1811,11 @@ impl OwnerState {
             return;
         }
         if let Some(logger) = &mut self.diagnostics {
-            logger.submit(HookDiagnostic::Summary {
+            logger.submit(HookDiagnosticSummary {
                 context,
                 sample,
-                capture_active: capture_active(),
                 hook_installed: self.hook.is_some(),
                 tracked_swallowed: SWALLOWED_KEYS
-                    .iter()
-                    .map(|word| word.load(Ordering::Relaxed).count_ones())
-                    .sum(),
-                tracked_captured: CAPTURED_KEYS
                     .iter()
                     .map(|word| word.load(Ordering::Relaxed).count_ones())
                     .sum(),
@@ -2136,10 +1999,8 @@ impl OwnerState {
     fn release_all(&mut self) {
         self.log_hook_diagnostics("shutdown");
         set_hook_bindings(Vec::new()).ok();
-        set_hook_capture(None).ok();
         self.compose_modifiers = None;
         self.sync_composer();
-        clear_key_bits(&CAPTURED_KEYS);
         clear_transient_keys();
         self.pending.clear();
         for binding in self.registered.drain(..) {
@@ -2287,20 +2148,6 @@ fn current_hook_bindings() -> Vec<HookBinding> {
         .unwrap_or_default()
 }
 
-/// Whether the shortcut recorder is capturing through the hook.
-fn capture_active() -> bool {
-    HOOK_DISPATCH
-        .try_with(|dispatch| {
-            dispatch
-                .try_borrow()
-                .ok()
-                .and_then(|guard| guard.as_ref().map(|state| state.capture.is_some()))
-        })
-        .ok()
-        .flatten()
-        .unwrap_or(false)
-}
-
 /// Failing to install the keyboard hook only aborts `apply` when at least one
 /// binding relies on interception to fire at all. When only corner composition
 /// asked for the hook, natively registered shortcuts stay active without
@@ -2339,25 +2186,10 @@ fn set_compose_state(wanted: bool, live_modifiers: Option<Modifiers>) {
     });
 }
 
-/// Whether anything — a binding, the recorder, or corner composition —
-/// currently needs the hook.
+/// Whether anything — a binding or corner composition — currently needs the
+/// hook.
 fn hook_in_use() -> bool {
-    !current_hook_bindings().is_empty() || capture_active() || compose_active()
-}
-
-fn set_hook_capture(listener: Option<HotkeyCaptureListener>) -> Result<()> {
-    HOOK_DISPATCH
-        .try_with(|dispatch| {
-            let mut guard = dispatch
-                .try_borrow_mut()
-                .map_err(|_| PlatformError::os("hotkey", "hook table is in use"))?;
-            let state = guard
-                .as_mut()
-                .ok_or_else(|| PlatformError::os("hotkey", "hook state is unavailable"))?;
-            state.capture = listener;
-            Ok(())
-        })
-        .map_err(|_| PlatformError::os("hotkey", "hook state was torn down"))?
+    !current_hook_bindings().is_empty() || compose_active()
 }
 
 fn set_hook_bindings(bindings: Vec<HookBinding>) -> Result<()> {
@@ -2436,19 +2268,6 @@ fn handle_hook_key(message: u32, kb: &KBDLLHOOKSTRUCT) -> bool {
                 let Some(state) = guard.as_ref() else {
                     return KeyVerdict::Pass;
                 };
-                if let Some(capture) = &state.capture {
-                    if let Some(verdict) = capture_verdict(
-                        vk,
-                        extended,
-                        kb.time,
-                        foreground_is_ours,
-                        current_modifiers,
-                        &tracker,
-                        capture,
-                    ) {
-                        return verdict;
-                    }
-                }
                 let mut matched_mods = None;
                 let verdict = key_down_verdict(
                     &state.bindings,
@@ -2496,63 +2315,6 @@ fn handle_hook_key(message: u32, kb: &KBDLLHOOKSTRUCT) -> bool {
 
 fn repeat_action(binding: HookBinding) -> Option<WindowAction> {
     binding.repeat.then_some(binding.action)
-}
-
-/// Decides what the hook does with a key-down while the shortcut recorder is
-/// open, or `None` to fall through to the normal binding dispatch.
-///
-/// Only a modified chord pressed in one of Tile's own windows is captured.
-/// It is reported once — auto-repeats are swallowed silently — and swallowed,
-/// key-up included, so neither the shell, a bound action, nor the page sees
-/// it. Bare keys pass, so the page still handles Esc and Backspace, and any
-/// other app keeps its keyboard if focus moves while the recorder is open.
-fn capture_verdict(
-    vk: u16,
-    extended: bool,
-    now: u32,
-    foreground_is_ours: impl FnOnce() -> bool,
-    modifiers: impl FnOnce() -> Modifiers,
-    tracker: &KeyTracker<'_>,
-    report: impl FnOnce(Hotkey),
-) -> Option<KeyVerdict> {
-    if is_modifier_vk(vk) || !foreground_is_ours() {
-        return None;
-    }
-    let mods = modifiers();
-    if mods == Modifiers::NONE {
-        return None;
-    }
-    let key = vk_to_keycode(vk, extended)?;
-    let last_down = &tracker.last_down[key_index(vk, extended)];
-    let repeated = key_bit_is_set(tracker.captured, vk, extended)
-        && tick_elapsed(now, last_down.load(Ordering::Relaxed)) <= STALE_KEY_MS;
-    set_key_bit(tracker.captured, vk, extended);
-    last_down.store(now, Ordering::Relaxed);
-    if !repeated {
-        report(Hotkey::new(mods, key));
-    }
-    Some(KeyVerdict::Swallow {
-        action: None,
-        suppress_start_menu: !repeated && mods.contains(Modifiers::META),
-    })
-}
-
-/// Whether the foreground window belongs to this process.
-fn foreground_is_ours() -> bool {
-    let window = unsafe { GetForegroundWindow() };
-    if window.0.is_null() {
-        return false;
-    }
-    let mut process = 0u32;
-    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
-    process == unsafe { GetCurrentProcessId() }
-}
-
-/// Reverse of [`keycode_to_vk`] and [`keycode_extended`].
-fn vk_to_keycode(vk: u16, extended: bool) -> Option<KeyCode> {
-    KeyCode::ALL.iter().copied().find(|&k| {
-        keycode_to_vk(k).0 == vk && keycode_extended(k).map_or(true, |want| want == extended)
-    })
 }
 
 fn match_binding_in(
@@ -2629,8 +2391,8 @@ fn make_key_input(vk: VIRTUAL_KEY, key_up: bool) -> INPUT {
 /// so adding a `KeyCode` is a compile error until it is mapped here.
 ///
 /// Virtual keys are **physical**: `VK_C` is the key in the C position on any
-/// keyboard layout, which is what we want — the same reason the recorder reads
-/// `KeyboardEvent.code` rather than `.key`.
+/// keyboard layout, so shortcuts stay in the same physical position across
+/// layouts.
 ///
 /// Two families are worth calling out:
 ///   * Letters and digits have no `VK_*` constants; their virtual-key values
@@ -2877,15 +2639,6 @@ mod tests {
         assert_eq!(shared, vec![VK_RETURN.0]);
         assert_eq!(keycode_extended(KeyCode::Enter), Some(false));
         assert_eq!(keycode_extended(KeyCode::NumpadEnter), Some(true));
-    }
-
-    #[test]
-    fn keycode_vk_round_trips() {
-        for key in KeyCode::ALL {
-            let vk = keycode_to_vk(key).0;
-            let extended = keycode_extended(key).unwrap_or(false);
-            assert_eq!(vk_to_keycode(vk, extended), Some(key));
-        }
     }
 
     #[test]
@@ -3142,7 +2895,6 @@ mod tests {
     struct LocalKeys {
         swallowed: [AtomicU64; 8],
         held: [AtomicU64; 8],
-        captured: [AtomicU64; 8],
         last_down: [AtomicU32; 512],
     }
 
@@ -3151,7 +2903,6 @@ mod tests {
             Self {
                 swallowed: [const { AtomicU64::new(0) }; 8],
                 held: [const { AtomicU64::new(0) }; 8],
-                captured: [const { AtomicU64::new(0) }; 8],
                 last_down: [const { AtomicU32::new(0) }; 512],
             }
         }
@@ -3160,7 +2911,6 @@ mod tests {
             KeyTracker {
                 swallowed: &self.swallowed,
                 held: &self.held,
-                captured: &self.captured,
                 last_down: &self.last_down,
             }
         }
@@ -3171,6 +2921,10 @@ mod tests {
 
         fn up(&self, vk: u16) -> bool {
             key_up_verdict(vk, false, &self.tracker())
+        }
+
+        fn up_extended(&self, vk: u16, extended: bool) -> bool {
+            key_up_verdict(vk, extended, &self.tracker())
         }
     }
 
@@ -3396,18 +3150,24 @@ mod tests {
         let (done, completed) = mpsc::channel();
         let producer = thread::spawn(move || {
             let mut logger = HookDiagnosticLogger { sender, dropped: 0 };
-            logger.submit(HookDiagnostic::Summary {
+            logger.submit(HookDiagnosticSummary {
                 context: "watchdog",
                 sample: HookDiagnostics {
                     events: 1,
                     ..Default::default()
                 },
-                capture_active: false,
                 hook_installed: true,
                 tracked_swallowed: 0,
-                tracked_captured: 0,
             });
-            logger.capture_changed(false, true);
+            logger.submit(HookDiagnosticSummary {
+                context: "before recovery",
+                sample: HookDiagnostics {
+                    events: 2,
+                    ..Default::default()
+                },
+                hook_installed: true,
+                tracked_swallowed: 0,
+            });
             let _ = done.send(logger);
         });
         let result = completed.recv_timeout(Duration::from_secs(2));
@@ -3420,38 +3180,27 @@ mod tests {
         let mut logger = result.unwrap();
         producer.join().expect("diagnostic producer");
         let (report, _, dropped) = reports.try_recv().expect("first diagnostic");
-        assert!(matches!(report, HookDiagnostic::Summary { .. }));
+        assert_eq!(report.context, "watchdog");
         assert_eq!(dropped, 0);
 
-        logger.capture_changed(true, false);
+        logger.submit(HookDiagnosticSummary {
+            context: "shutdown",
+            sample: HookDiagnostics {
+                events: 3,
+                ..Default::default()
+            },
+            hook_installed: false,
+            tracked_swallowed: 0,
+        });
         let (report, _, dropped) = reports
             .try_recv()
             .expect("diagnostic after consumer resumes");
-        assert!(matches!(report, HookDiagnostic::CaptureChanged(false)));
+        assert_eq!(report.context, "shutdown");
         assert_eq!(
             dropped, 1,
             "the next queued report accounts for the lost one"
         );
         assert_eq!(logger.dropped, 0);
-    }
-
-    #[test]
-    fn diagnostic_capture_transitions_ignore_idle_stops_and_listener_replacement() {
-        let (sender, reports) = mpsc::sync_channel(1);
-        let mut logger = HookDiagnosticLogger { sender, dropped: 0 };
-        logger.capture_changed(false, false);
-        assert!(matches!(reports.try_recv(), Err(mpsc::TryRecvError::Empty)));
-
-        logger.capture_changed(false, true);
-        let (report, _, _) = reports.try_recv().expect("capture started");
-        assert!(matches!(report, HookDiagnostic::CaptureChanged(true)));
-
-        logger.capture_changed(true, true);
-        assert!(matches!(reports.try_recv(), Err(mpsc::TryRecvError::Empty)));
-
-        logger.capture_changed(true, false);
-        let (report, _, _) = reports.try_recv().expect("capture stopped");
-        assert!(matches!(report, HookDiagnostic::CaptureChanged(false)));
     }
 
     #[test]
@@ -3464,148 +3213,6 @@ mod tests {
         assert_eq!(
             keys.down(&t, VK_LEFT.0, 1, Modifiers::CONTROL),
             fired(WindowAction::LeftHalf, false)
-        );
-    }
-
-    impl LocalKeys {
-        /// A capture key-down in Tile's foreground window, returning the
-        /// verdict and what was reported.
-        fn capture(
-            &self,
-            vk: u16,
-            extended: bool,
-            ours: bool,
-            mods: Modifiers,
-        ) -> (Option<KeyVerdict>, Option<Hotkey>) {
-            let mut reported = None;
-            let verdict = capture_verdict(
-                vk,
-                extended,
-                1,
-                || ours,
-                || mods,
-                &self.tracker(),
-                |hotkey| reported = Some(hotkey),
-            );
-            (verdict, reported)
-        }
-
-        fn up_extended(&self, vk: u16, extended: bool) -> bool {
-            key_up_verdict(vk, extended, &self.tracker())
-        }
-    }
-
-    #[test]
-    fn capture_reports_a_win_chord_once_and_swallows_it() {
-        let keys = LocalKeys::new();
-        assert_eq!(
-            keys.capture(VK_RETURN.0, false, true, Modifiers::META),
-            (
-                Some(KeyVerdict::Swallow {
-                    action: None,
-                    suppress_start_menu: true,
-                }),
-                Some(Hotkey::new(Modifiers::META, KeyCode::Enter)),
-            )
-        );
-        assert_eq!(
-            keys.capture(VK_RETURN.0, false, true, Modifiers::META),
-            (Some(SWALLOW_SILENTLY), None),
-            "auto-repeat is swallowed without a second report"
-        );
-        assert!(keys.up_extended(VK_RETURN.0, false), "key-up is swallowed");
-        assert_eq!(
-            keys.capture(VK_RETURN.0, true, true, Modifiers::META).1,
-            Some(Hotkey::new(Modifiers::META, KeyCode::NumpadEnter)),
-            "the keypad Enter is told apart"
-        );
-    }
-
-    #[test]
-    fn capture_leaves_bare_keys_modifiers_and_other_apps_alone() {
-        let keys = LocalKeys::new();
-        assert_eq!(
-            keys.capture(VK_ESCAPE.0, false, true, Modifiers::NONE),
-            (None, None),
-            "the page still sees Esc and Backspace"
-        );
-        assert_eq!(
-            keys.capture(VK_LWIN.0, false, true, Modifiers::META),
-            (None, None)
-        );
-        assert_eq!(
-            keys.capture(VK_RETURN.0, false, false, Modifiers::META),
-            (None, None),
-            "nothing is captured while another app is in front"
-        );
-        assert!(!keys.up_extended(VK_RETURN.0, false));
-    }
-
-    #[test]
-    fn capture_claims_alt_tab_only_in_tile_and_releases_it_after_key_up() {
-        let keys = LocalKeys::new();
-        assert_eq!(
-            keys.capture(VK_TAB.0, false, false, Modifiers::ALT),
-            (None, None)
-        );
-        assert!(!keys.up(VK_TAB.0));
-        assert_eq!(
-            keys.capture(VK_TAB.0, false, true, Modifiers::ALT),
-            (
-                Some(SWALLOW_SILENTLY),
-                Some(Hotkey::new(Modifiers::ALT, KeyCode::Tab)),
-            )
-        );
-        assert!(keys.up(VK_TAB.0));
-        assert_eq!(
-            keys.down(&table(), VK_TAB.0, 2, Modifiers::ALT),
-            KeyVerdict::Pass,
-            "after capture ends, an unbound fresh Alt+Tab reaches Windows"
-        );
-        assert!(!keys.up(VK_TAB.0));
-    }
-
-    #[test]
-    fn a_chord_held_past_capture_drains_until_its_key_up() {
-        let keys = LocalKeys::new();
-        keys.capture(VK_RETURN.0, false, true, Modifiers::META);
-        // Recording ended and the chord was bound while the key is still down.
-        clear_key_bits(&keys.swallowed);
-        let bound = vec![HookBinding {
-            vk: VK_RETURN.0,
-            extended: Some(false),
-            mods: Modifiers::META,
-            action: WindowAction::CenterHalf,
-            repeat: false,
-        }];
-        assert_eq!(
-            keys.down(&bound, VK_RETURN.0, 500, Modifiers::META),
-            SWALLOW_SILENTLY,
-            "the held chord's repeat neither fires nor leaks"
-        );
-        assert_eq!(
-            keys.down(&[], VK_RETURN.0, 533, Modifiers::META),
-            SWALLOW_SILENTLY,
-            "nor reaches the shell when nothing is bound"
-        );
-        assert!(keys.up(VK_RETURN.0), "its key-up is swallowed");
-        assert_eq!(
-            keys.down(&bound, VK_RETURN.0, 900, Modifiers::META),
-            fired(WindowAction::CenterHalf, true),
-            "a fresh press fires the new binding"
-        );
-    }
-
-    #[test]
-    fn capture_reports_chords_without_win_too() {
-        let keys = LocalKeys::new();
-        let mods = Modifiers::CONTROL | Modifiers::ALT;
-        assert_eq!(
-            keys.capture(VK_LEFT.0, true, true, mods),
-            (
-                Some(SWALLOW_SILENTLY),
-                Some(Hotkey::new(mods, KeyCode::Left)),
-            )
         );
     }
 
@@ -3907,7 +3514,6 @@ mod tests {
                 *dispatch.borrow_mut() = Some(HookDispatch {
                     sender: tx,
                     bindings: Vec::new(),
-                    capture: None,
                     compose_active: false,
                 });
             });
@@ -3988,7 +3594,6 @@ mod tests {
                 *dispatch.borrow_mut() = Some(HookDispatch {
                     sender: tx,
                     bindings: Vec::new(),
-                    capture: None,
                     compose_active: false,
                 });
             });
