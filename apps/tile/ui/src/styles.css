@@ -678,11 +678,10 @@ html[data-os="win"] .size-pills__grid {
   box-shadow: none;
 }
 
-.keycap-toggle {
+.keycap-toggle,
+.size-pill {
   position: relative;
-  min-width: 28px;
   height: 25px;
-  padding: 0 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -690,12 +689,17 @@ html[data-os="win"] .size-pills__grid {
   border-radius: 6.5px;
   background: transparent;
   color: var(--ink-3);
-  font: inherit;
-  font-size: 12.5px;
   font-weight: 520;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+}
+
+.keycap-toggle {
+  min-width: 28px;
+  padding: 0 6px;
+  font-family: inherit;
+  font-size: 12.5px;
 }
 
 .keycap-toggle--wide {
@@ -704,12 +708,21 @@ html[data-os="win"] .size-pills__grid {
   padding: 0 7px;
 }
 
-.keycap-toggle:hover:not(:disabled):not(.keycap-toggle--on) {
+.size-pill {
+  min-width: 36px;
+  padding: 0 7px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.keycap-toggle:hover:not(:disabled):not(.keycap-toggle--on),
+.size-pill:hover:not(:disabled):not(.size-pill--on) {
   color: var(--ink);
   background: var(--recessed);
 }
 
-.keycap-toggle--on {
+.keycap-toggle--on,
+.size-pill--on {
   background: var(--pill-active-bg);
   color: var(--ink);
   font-weight: 600;
@@ -727,18 +740,22 @@ html[data-os="win"] .size-pills__grid {
   opacity: 0.72;
 }
 
-/* Windows 11 sculpted keycaps with 2px bottom Fluent accent bar */
-html[data-os="win"] .keycap-toggle {
+/* Windows 11 sculpted keycaps & size pills with 2px bottom Fluent accent bar */
+html[data-os="win"] .keycap-toggle,
+html[data-os="win"] .size-pill {
   height: 24px;
+  padding-bottom: 1px;
   border-radius: 4px;
 }
 
-html[data-os="win"] .keycap-toggle:hover:not(:disabled):not(.keycap-toggle--on) {
+html[data-os="win"] .keycap-toggle:hover:not(:disabled):not(.keycap-toggle--on),
+html[data-os="win"] .size-pill:hover:not(:disabled):not(.size-pill--on) {
   background: var(--win-ctrl);
   color: var(--ink);
 }
 
-html[data-os="win"] .keycap-toggle--on {
+html[data-os="win"] .keycap-toggle--on,
+html[data-os="win"] .size-pill--on {
   background: var(--win-ctrl);
   color: var(--ink);
   border-color: var(--win-ctrl-border);
@@ -746,7 +763,8 @@ html[data-os="win"] .keycap-toggle--on {
   box-shadow: var(--pane-shadow);
 }
 
-html[data-os="win"] .keycap-toggle--on::after {
+html[data-os="win"] .keycap-toggle--on::after,
+html[data-os="win"] .size-pill--on::after {
   content: "";
   position: absolute;
   left: 7px;
@@ -834,66 +852,6 @@ html[data-os="win"] .arrows-fixed {
   padding: 0;
   border: 0;
   min-width: 0;
-}
-
-.size-pill {
-  position: relative;
-  width: 28px;
-  height: 25px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-radius: 6.5px;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 520;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-
-.size-pill:hover:not(:disabled):not(.size-pill--on) {
-  color: var(--ink);
-  background: var(--recessed);
-}
-
-.size-pill--on {
-  background: var(--pill-active-bg);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: var(--pill-shadow);
-}
-
-html[data-os="win"] .size-pill {
-  height: 24px;
-  border-radius: 4px;
-}
-
-html[data-os="win"] .size-pill:hover:not(:disabled):not(.size-pill--on) {
-  background: var(--win-ctrl);
-  color: var(--ink);
-}
-
-html[data-os="win"] .size-pill--on {
-  background: var(--win-ctrl);
-  color: var(--ink);
-  border-color: var(--win-ctrl-border);
-  border-bottom-color: var(--win-ctrl-bottom);
-  box-shadow: var(--pane-shadow);
-}
-
-html[data-os="win"] .size-pill--on::after {
-  content: "";
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: 2px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
 }
 
 /* ==========================================================================
@@ -2019,6 +1977,11 @@ button:disabled,
 fieldset:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/* A disabled fieldset already dims its subtree; avoid compounding opacity on children. */
+fieldset:disabled :is(input, select, button):disabled {
+  opacity: 1;
 }
 
 .keycap-toggle:disabled {

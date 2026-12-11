@@ -294,6 +294,8 @@ function renderCycleSizes(cfg: Config): void {
       button.dataset.size = size.id;
       button.textContent = size.label;
       button.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-label", size.ariaLabel);
+      button.title = size.ariaLabel;
       button.addEventListener("click", () => {
         const nextPressed = button.getAttribute("aria-pressed") !== "true";
         button.setAttribute("aria-pressed", String(nextPressed));

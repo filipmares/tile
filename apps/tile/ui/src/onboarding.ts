@@ -20,6 +20,7 @@ import {
   bindingFor,
   Config,
   CornerAction,
+  CYCLE_SIZES,
   CycleSize,
   Hotkey,
   HotkeyStatus,
@@ -175,13 +176,9 @@ const CYCLE_FRACTIONS: Record<CycleSize, number> = {
 };
 
 /** How each cycle size is written on the slide that teaches the cycle. */
-const CYCLE_GLYPHS: Record<CycleSize, string> = {
-  "one-quarter": "\u00bc",
-  "one-third": "\u2153",
-  "one-half": "\u00bd",
-  "two-thirds": "\u2154",
-  "three-quarters": "\u00be",
-};
+const CYCLE_LABELS: ReadonlyMap<CycleSize, string> = new Map(
+  CYCLE_SIZES.map((size) => [size.id, size.label]),
+);
 
 /**
  * Deck lengths spelled out. The count is a sentence, not a statistic, and a
@@ -1016,7 +1013,7 @@ function renderDeck(): void {
       slide.pips = walk.cycleSizes.map((size) => {
         const pip = document.createElement("span");
         pip.className = "slide__size";
-        pip.textContent = CYCLE_GLYPHS[size];
+        pip.textContent = CYCLE_LABELS.get(size) ?? size;
         pip.dataset.state = "ahead";
         sizes.append(pip);
         return pip;
