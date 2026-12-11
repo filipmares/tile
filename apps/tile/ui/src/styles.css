@@ -1137,6 +1137,34 @@ html[data-os="win"] .slider-input::-moz-range-thumb {
   font-weight: 560;
 }
 
+.panel__list {
+  margin: 6px 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.panel__list li + li {
+  margin-top: 3px;
+}
+
+.recovery-field__label {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.recovery-field__key {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.recovery-field__key:only-child {
+  color: var(--ink);
+}
+
 .panel__actions {
   display: flex;
   flex-wrap: wrap;

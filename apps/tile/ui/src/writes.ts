@@ -25,6 +25,8 @@ interface ConfigChanged {
 interface WriteHooks {
   /** Runs as each write is queued, before it reaches the backend. */
   beforeWrite: () => void;
+  /** Runs after a write commits or after settings reconcile from the backend. */
+  afterWrite: () => void;
   /** Re-renders every control from the shared config. */
   render: () => void;
   /** Runs when another window committed a change. */
@@ -35,6 +37,7 @@ interface WriteHooks {
 
 const hooks: WriteHooks = {
   beforeWrite: () => {},
+  afterWrite: () => {},
   render: () => {},
   changedElsewhere: () => {},
   renderElsewhere: null,
@@ -81,6 +84,7 @@ function saveConfig(write: () => Promise<Config>): Promise<Config | null> {
     try {
       const saved = await write();
       setConfig(saved);
+      hooks.afterWrite();
       return ticket === latestWrite ? saved : null;
     } finally {
       pendingWrites -= 1;
@@ -109,6 +113,7 @@ export async function reconcileWhenIdle(
     });
   } while (pendingWrites > 0);
   render();
+  hooks.afterWrite();
 }
 
 /** Shows (or, with `null`, clears) the error line beside a control. */

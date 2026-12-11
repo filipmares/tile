@@ -91,11 +91,16 @@ pub struct AppState {
     /// Set once at startup and cleared as soon as the settings UI claims it,
     /// so a reopened settings window never shows it twice in one session.
     orientation_pending: AtomicBool,
-    /// An unreadable config this launch replaced with defaults, until the user
-    /// dismisses the notice about it.
+    /// An unreadable, partially reset, or newer-schema config notice, until
+    /// the user dismisses it.
     config_recovery: Mutex<Option<config_store::ConfigRecovery>>,
-    /// Set when an unreadable config could not be moved aside. Saving would
-    /// overwrite the user's only copy, so nothing is written this session.
+    /// Schema version of a newer-schema `config.json` that was left untouched
+    /// on disk at startup and must be backed up before the first save
+    /// overwrites it — even if the user dismissed the notice first.
+    pending_newer_backup: Mutex<Option<u32>>,
+    /// Set when an unreadable or partially reset config could not be moved
+    /// aside. Saving would overwrite the user's only copy, so nothing is
+    /// written this session.
     saves_blocked: bool,
     /// The config a restore-defaults replaced, until any other settings
     /// change makes undoing it unsafe.
@@ -154,6 +159,7 @@ impl AppState {
             permission: Mutex::new(PermissionTracker::new()),
             orientation_pending: AtomicBool::new(orientation_pending),
             config_recovery: Mutex::new(None),
+            pending_newer_backup: Mutex::new(None),
             saves_blocked: false,
             reset_undo: Mutex::new(None),
             settings: Mutex::new(()),
@@ -169,13 +175,27 @@ impl AppState {
         }
     }
 
-    /// Records that this launch started from defaults because the config could
-    /// not be read. If the old file could not be kept, saving is switched off
-    /// for the session so it is never overwritten.
+    /// Records that this launch could not load the saved config as-is.
+    ///
+    /// For `Corrupt` and `PartialReset`, a missing backup means the old file
+    /// could not be kept, so saving is switched off for the session. For
+    /// `NewerVersion`, the file was intentionally left untouched on disk and
+    /// will be backed up lazily on the first settings save.
     pub fn with_config_recovery(mut self, recovery: Option<config_store::ConfigRecovery>) -> Self {
-        self.saves_blocked = recovery
-            .as_ref()
-            .is_some_and(|recovery| recovery.backup_path.is_none());
+        self.saves_blocked = recovery.as_ref().is_some_and(|recovery| {
+            recovery.kind != config_store::RecoveryKind::NewerVersion
+                && recovery.backup_path.is_none()
+        });
+        let pending_newer = recovery.as_ref().and_then(|recovery| {
+            (recovery.kind == config_store::RecoveryKind::NewerVersion
+                && recovery.backup_path.is_none())
+            .then(|| {
+                recovery
+                    .schema_version
+                    .unwrap_or(tile_core::CONFIG_SCHEMA_VERSION + 1)
+            })
+        });
+        self.pending_newer_backup = Mutex::new(pending_newer);
         self.config_recovery = Mutex::new(recovery);
         self
     }
@@ -485,6 +505,10 @@ impl AppState {
 
     /// Writes `config` to the config directory. Without one, settings live in
     /// memory only — already logged at startup — and that is not an error.
+    ///
+    /// When an untouched newer-schema config is still on disk, backs it up to
+    /// `config.v<N>-backup-<timestamp>.json` before replacing it, and only
+    /// clears backup protection once both backup and save succeed.
     fn persist(&self, config: &Config) -> std::io::Result<()> {
         let Some(dir) = self.config_dir.as_deref() else {
             log::warn!("no config directory resolved; not persisting settings");
@@ -495,6 +519,31 @@ impl AppState {
             log::warn!("not saving settings: the unreadable config could not be backed up first");
             return Ok(());
         }
+        let mut pending_backup = lock(&self.pending_newer_backup);
+        if let Some(schema_version) = *pending_backup {
+            let backup = config_store::save_replacing_newer_version(dir, schema_version, config)?;
+            *pending_backup = None;
+            let mut recovery = lock(&self.config_recovery);
+            match backup {
+                Some(path) => {
+                    if let Some(notice) = recovery.as_mut() {
+                        notice.backup_path = Some(path);
+                    }
+                }
+                None => {
+                    // The newer-schema file disappeared before this save, so
+                    // there is neither an untouched file nor a backup to show.
+                    if recovery
+                        .as_ref()
+                        .is_some_and(|r| r.kind == config_store::RecoveryKind::NewerVersion)
+                    {
+                        *recovery = None;
+                    }
+                }
+            }
+            return Ok(());
+        }
+        drop(pending_backup);
         config_store::save_to_dir(dir, config)
     }
 
@@ -2792,7 +2841,8 @@ mod tests {
         let state = state_with_orientation(&dir, false).with_config_recovery(Some(
             crate::config_store::ConfigRecovery {
                 kind: crate::config_store::RecoveryKind::Corrupt,
-                some_fields_reset: true,
+                reset_fields: vec![],
+                schema_version: None,
                 backup_path: None,
             },
         ));
@@ -2812,7 +2862,8 @@ mod tests {
         let state = state_with_orientation(&dir, false).with_config_recovery(Some(
             crate::config_store::ConfigRecovery {
                 kind: crate::config_store::RecoveryKind::PartialReset,
-                some_fields_reset: true,
+                reset_fields: vec!["gap".into()],
+                schema_version: None,
                 backup_path: Some(backup.clone()),
             },
         ));
@@ -2822,6 +2873,286 @@ mod tests {
         );
         state.dismiss_config_recovery();
         assert!(state.config_recovery().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn versioned_backups_in(dir: &std::path::Path, version: u32) -> Vec<PathBuf> {
+        let prefix = format!("config.v{version}-backup-");
+        let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with(&prefix))
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn newer_schema_config_is_backed_up_lazily_on_first_write_only() {
+        let dir =
+            std::env::temp_dir().join(format!("tile-recovery-{}-{}", std::process::id(), line!()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let newer = tile_core::CONFIG_SCHEMA_VERSION + 1;
+        let original = format!(r#"{{"schemaVersion":{newer},"launchOnLogin":false,"future":1}}"#);
+        let path = crate::config_store::config_file_path(&dir);
+        std::fs::write(&path, &original).unwrap();
+
+        let loaded = crate::config_store::load_from_dir(&dir);
+        assert!(versioned_backups_in(&dir, newer).is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        let state = AppState::new(
+            Box::new(InertWindowBackend),
+            Box::new(CountingHotkeyBackend {
+                applies: Arc::new(AtomicUsize::new(0)),
+            }),
+            loaded.config,
+            BuildKind::Development,
+            Some(dir.clone()),
+            false,
+        )
+        .with_config_recovery(loaded.recovery);
+
+        // First write backs up the newer file before saving the current schema.
+        let updated = state
+            .update_config(|config| config.gaps = tile_core::Gaps::uniform(14.0))
+            .unwrap();
+        let backups = versioned_backups_in(&dir, newer);
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), original);
+        assert_eq!(
+            state.config_recovery().and_then(|r| r.backup_path),
+            Some(backups[0].clone())
+        );
+        assert_eq!(
+            crate::config_store::load_from_dir(&dir).config.gaps,
+            updated.gaps
+        );
+
+        // A second write must not create another versioned backup.
+        state
+            .update_config(|config| config.gaps = tile_core::Gaps::uniform(18.0))
+            .unwrap();
+        assert_eq!(versioned_backups_in(&dir, newer), backups);
+        assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), original);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dismissing_newer_schema_notice_still_backs_up_on_first_write() {
+        let dir =
+            std::env::temp_dir().join(format!("tile-recovery-{}-{}", std::process::id(), line!()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let newer = tile_core::CONFIG_SCHEMA_VERSION + 1;
+        let original = format!(r#"{{"schemaVersion":{newer},"future":true}}"#);
+        let path = crate::config_store::config_file_path(&dir);
+        std::fs::write(&path, &original).unwrap();
+
+        let loaded = crate::config_store::load_from_dir(&dir);
+        let state = state_with_orientation(&dir, false).with_config_recovery(loaded.recovery);
+        state.dismiss_config_recovery();
+        assert!(state.config_recovery().is_none());
+
+        state
+            .update_config(|config| config.animation.enabled = !config.animation.enabled)
+            .unwrap();
+        let backups = versioned_backups_in(&dir, newer);
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), original);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_deferred_newer_schema_backup_refuses_save_and_preserves_file() {
+        let dir =
+            std::env::temp_dir().join(format!("tile-recovery-{}-{}", std::process::id(), line!()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let newer = tile_core::CONFIG_SCHEMA_VERSION + 1;
+        let original = format!(r#"{{"schemaVersion":{newer},"launchOnLogin":false,"future":42}}"#);
+        let path = crate::config_store::config_file_path(&dir);
+        std::fs::write(&path, &original).unwrap();
+
+        let loaded = crate::config_store::load_from_dir(&dir);
+        let state = AppState::new(
+            Box::new(InertWindowBackend),
+            Box::new(CountingHotkeyBackend {
+                applies: Arc::new(AtomicUsize::new(0)),
+            }),
+            loaded.config,
+            BuildKind::Development,
+            Some(dir.clone()),
+            false,
+        )
+        .with_config_recovery(loaded.recovery);
+        let before = state.config();
+
+        // Force the deferred backup to fail while keeping config.json in place.
+        #[cfg(windows)]
+        let blocker = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&path)
+                .unwrap()
+        };
+        #[cfg(unix)]
+        struct DirModeGuard(PathBuf);
+        #[cfg(unix)]
+        impl Drop for DirModeGuard {
+            fn drop(&mut self) {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+            }
+        }
+        #[cfg(unix)]
+        let blocker = {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+            DirModeGuard(dir.clone())
+        };
+
+        let err = state
+            .update_config(|config| config.gaps = tile_core::Gaps::uniform(20.0))
+            .unwrap_err();
+        drop(blocker);
+
+        assert_eq!(err.kind, crate::settings_error::SettingsErrorKind::NotSaved);
+        assert_eq!(state.config(), before, "failed save must roll back");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            original,
+            "newer-schema file must stay untouched when backup fails"
+        );
+        assert!(versioned_backups_in(&dir, newer).is_empty());
+        assert!(state
+            .config_recovery()
+            .and_then(|r| r.backup_path)
+            .is_none());
+
+        // Once the failure clears, the next write still backs up before saving.
+        state
+            .update_config(|config| config.gaps = tile_core::Gaps::uniform(20.0))
+            .unwrap();
+        let backups = versioned_backups_in(&dir, newer);
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), original);
+        assert_eq!(
+            crate::config_store::load_from_dir(&dir).config.gaps,
+            tile_core::Gaps::uniform(20.0)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_save_after_newer_schema_backup_keeps_protection_for_retry() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir =
+            std::env::temp_dir().join(format!("tile-recovery-{}-{}", std::process::id(), line!()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let newer = tile_core::CONFIG_SCHEMA_VERSION + 1;
+        let original = format!(r#"{{"schemaVersion":{newer},"launchOnLogin":false,"future":1}}"#);
+        let path = crate::config_store::config_file_path(&dir);
+        std::fs::write(&path, &original).unwrap();
+
+        // Seed an older backup to verify a failed save does not prune it.
+        let old_backups: Vec<PathBuf> = (1..=crate::config_store::MAX_BACKUPS as u64)
+            .map(|ts| {
+                let p = dir.join(crate::config_store::backup_file_name(ts));
+                std::fs::write(&p, b"old").unwrap();
+                p
+            })
+            .collect();
+
+        let loaded = crate::config_store::load_from_dir(&dir);
+        let state = state_with_orientation(&dir, false).with_config_recovery(loaded.recovery);
+        let before = state.config();
+
+        // Allow reads (so the backup succeeds) while denying FILE_SHARE_DELETE
+        // (so atomic rename replacement in save_to_dir fails).
+        const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
+        let non_replaceable = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ_WRITE)
+            .open(&path)
+            .unwrap();
+
+        let err = state
+            .update_config(|config| config.gaps = tile_core::Gaps::uniform(22.0))
+            .unwrap_err();
+        drop(non_replaceable);
+
+        assert_eq!(err.kind, crate::settings_error::SettingsErrorKind::NotSaved);
+        assert_eq!(state.config(), before);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        assert!(
+            versioned_backups_in(&dir, newer).is_empty(),
+            "redundant backup must be cleaned up when replacement fails"
+        );
+        for old in &old_backups {
+            assert!(old.exists(), "failed save must not prune {}", old.display());
+        }
+        assert!(state
+            .config_recovery()
+            .and_then(|r| r.backup_path)
+            .is_none());
+
+        // An external edit to the still-untouched newer file before retrying
+        // must be captured verbatim when the retry succeeds.
+        let edited = format!(r#"{{"schemaVersion":{newer},"launchOnLogin":false,"future":2}}"#);
+        std::fs::write(&path, &edited).unwrap();
+
+        state
+            .update_config(|config| config.gaps = tile_core::Gaps::uniform(22.0))
+            .unwrap();
+        let backups = versioned_backups_in(&dir, newer);
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), edited);
+        assert_eq!(
+            state.config_recovery().and_then(|r| r.backup_path),
+            Some(backups[0].clone())
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn externally_deleted_newer_schema_config_clears_notice_on_write() {
+        let dir =
+            std::env::temp_dir().join(format!("tile-recovery-{}-{}", std::process::id(), line!()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let newer = tile_core::CONFIG_SCHEMA_VERSION + 1;
+        let original = format!(r#"{{"schemaVersion":{newer},"future":1}}"#);
+        let path = crate::config_store::config_file_path(&dir);
+        std::fs::write(&path, &original).unwrap();
+
+        let loaded = crate::config_store::load_from_dir(&dir);
+        let state = state_with_orientation(&dir, false).with_config_recovery(loaded.recovery);
+        std::fs::remove_file(&path).unwrap();
+
+        state
+            .update_config(|config| config.gaps = tile_core::Gaps::uniform(15.0))
+            .unwrap();
+
+        assert!(versioned_backups_in(&dir, newer).is_empty());
+        assert!(
+            state.config_recovery().is_none(),
+            "notice must clear once a fresh config replaces the deleted newer file"
+        );
+        assert_eq!(
+            crate::config_store::load_from_dir(&dir).config.gaps,
+            tile_core::Gaps::uniform(15.0)
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -124,7 +124,7 @@ The footer includes **Show welcome guide** and **Restore defaults** (with **Undo
 
 - Stored as `"schemaVersion": 2` (v1 files migrate automatically).
 - Top-level settings validate independently, so a mistyped hand-edit resets only that setting.
-- Unreadable files, partially invalid files, or files from a newer Tile version back up the original as `config.corrupt-<timestamp>.json` (up to five kept) and notify you once in Settings; if backup fails, Tile skips saving for that session to preserve your file.
+- Unreadable or partially invalid files back up the original as `config.corrupt-<timestamp>.json` and notify you once in Settings (naming any reset fields), skipping saves for that session if backup fails. Files from a newer Tile schema (`v<N>`) stay untouched on disk until you change a setting here, when Tile backs up the original as `config.v<N>-backup-<timestamp>.json` before saving (refusing the save if backup fails); up to five backups are kept in total.
 
 The four default arrow keys are layout-independent across keyboard layouts. Hand-edited letter or punctuation overrides in `config.json` follow physical ANSI positions on macOS (`kVK_ANSI_*`) and OS virtual keys on Windows.
 

@@ -36,6 +36,7 @@ import {
 } from "./shortcuts";
 import { config, setConfig } from "./state";
 import {
+  ACTIONS,
   BuildInfo,
   Config,
   ConfigRecovery,
@@ -65,18 +66,28 @@ const STRINGS = {
     "Settings changed after the reset, so it can no longer be undone.",
   undone: "Previous settings restored.",
   configDir: (dir: string) => `Settings are stored in ${dir}`,
-  recoveryReason: {
-    corrupt: "Tile could not read your settings, so it started from defaults.",
-    "partial-reset":
-      "Some settings couldn't be read: they were reset to their defaults, and any unreadable shortcuts were cleared.",
-    "newer-version":
-      "Your settings were saved by a newer version of Tile. Settings this version understands were kept.",
-  } satisfies Record<ConfigRecovery["kind"], string>,
-  newerVersionWithResets:
-    "Your settings were saved by a newer version of Tile. Some settings couldn't be read: they were reset to their defaults, and any unreadable shortcuts were cleared.",
+  recoveryHeadingRecovered: "Settings recovered",
+  recoveryHeadingNewer: "Newer settings file",
+  recoveryCorrupt:
+    "Tile could not read your settings, so it started from defaults.",
+  recoveryPartialReset:
+    "The following settings couldn't be read and were reset to their defaults (unreadable shortcuts were cleared).",
+  recoveryPartialResetFallback:
+    "Some settings couldn't be read: they were reset to their defaults, and any unreadable shortcuts were cleared.",
+  recoveryNewerUntouched: (version: number | null) =>
+    `Your settings were saved by a newer version of Tile${version !== null ? ` (v${version})` : ""}. What this version understands was loaded, and your file on disk has been left untouched until you change a setting here.`,
+  recoveryNewerUntouchedWithResets: (version: number | null) =>
+    `Your settings were saved by a newer version of Tile${version !== null ? ` (v${version})` : ""}. The following settings couldn't be read and fell back to defaults (unreadable shortcuts were cleared). Your file on disk has been left untouched until you change a setting here.`,
+  recoveryNewerBackedUp: (version: number | null) =>
+    `Your settings were saved by a newer version of Tile${version !== null ? ` (v${version})` : ""}. What this version understands was kept, and a backup of the ${version !== null ? `v${version} ` : "newer "}file was saved before applying your changes.`,
+  recoveryNewerBackedUpWithResets: (version: number | null) =>
+    `Your settings were saved by a newer version of Tile${version !== null ? ` (v${version})` : ""}. The following settings couldn't be read and fell back to defaults (unreadable shortcuts were cleared). A backup of the ${version !== null ? `v${version} ` : "newer "}file was saved before applying your changes.`,
   recoveredWithBackup: "A copy of the old file was kept.",
   recoveredWithoutBackup:
     "The old file could not be copied, so changes made now will not be saved until Tile restarts — that keeps the old file from being overwritten.",
+  recoveryShowBackup: "Show backup",
+  recoveryShowFile: "Show settings file",
+  recoveryOpenFolder: "Open folder",
   openFolderFailed: (err: unknown) =>
     `Could not open the folder: ${String(err)}`,
   loadFailed: (err: unknown) => `Could not load settings: ${String(err)}`,
@@ -237,6 +248,148 @@ function renderBuildInfo(info: BuildInfo): void {
   }
 }
 
+const ACTION_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+  ACTIONS.map((action) => [action.id, action.label]),
+);
+
+/** Human-readable label for a known config field path, or `null` for raw fallback. */
+function resetFieldLabel(field: string): string | null {
+  if (field.startsWith("keys.") || field.startsWith("bindings.")) {
+    const action = field.slice(field.indexOf(".") + 1);
+    const label = ACTION_LABELS[action];
+    return label ? `${label} shortcut` : null;
+  }
+  switch (field) {
+    case "keys":
+    case "bindings":
+      return "Shortcuts";
+    case "placementModifiers":
+      return "Move & size modifier";
+    case "displayModifiers":
+      return "Switch display modifier";
+    case "gap":
+    case "gaps":
+      return "Spacing";
+    case "cycleSizes":
+      return "Cycle sizes";
+    case "subsequentExecutionMode":
+      return "Repeat-press behaviour";
+    case "animation":
+      return "Animate snaps";
+    case "launchOnLogin":
+      return loginItemLabel();
+    case "orientationShown":
+      return "Welcome guide state";
+    case "schemaVersion":
+      return "Config schema version";
+    default:
+      return null;
+  }
+}
+
+function renderResetFields(fields: readonly string[]): void {
+  dom.recoveryFields.replaceChildren();
+  dom.recoveryFields.hidden = fields.length === 0;
+  for (const field of fields) {
+    const item = document.createElement("li");
+    const label = resetFieldLabel(field);
+    if (label) {
+      const name = document.createElement("span");
+      name.className = "recovery-field__label";
+      name.textContent = label;
+      const key = document.createElement("code");
+      key.className = "recovery-field__key";
+      key.textContent = field;
+      item.append(name, " ", key);
+    } else {
+      const key = document.createElement("code");
+      key.className = "recovery-field__key";
+      key.textContent = field;
+      item.append(key);
+    }
+    dom.recoveryFields.append(item);
+  }
+}
+
+let activeRecovery: ConfigRecovery | null = null;
+let recoveryDismissed = false;
+
+function renderConfigRecovery(recovery: ConfigRecovery): void {
+  const hasResets = recovery.resetFields.length > 0;
+  if (recovery.kind === "newer-version") {
+    dom.recoveryHeading.textContent = STRINGS.recoveryHeadingNewer;
+    if (recovery.backupPath !== null) {
+      dom.recoveryMessage.textContent = hasResets
+        ? STRINGS.recoveryNewerBackedUpWithResets(recovery.schemaVersion)
+        : STRINGS.recoveryNewerBackedUp(recovery.schemaVersion);
+    } else {
+      dom.recoveryMessage.textContent = hasResets
+        ? STRINGS.recoveryNewerUntouchedWithResets(recovery.schemaVersion)
+        : STRINGS.recoveryNewerUntouched(recovery.schemaVersion);
+    }
+  } else {
+    dom.recoveryHeading.textContent = STRINGS.recoveryHeadingRecovered;
+    const reason =
+      recovery.kind === "corrupt"
+        ? STRINGS.recoveryCorrupt
+        : hasResets
+          ? STRINGS.recoveryPartialReset
+          : STRINGS.recoveryPartialResetFallback;
+    const backupNote =
+      recovery.backupPath !== null
+        ? STRINGS.recoveredWithBackup
+        : STRINGS.recoveredWithoutBackup;
+    dom.recoveryMessage.textContent = `${reason} ${backupNote}`;
+  }
+
+  renderResetFields(recovery.resetFields);
+
+  if (recovery.backupPath !== null) {
+    dom.recoveryPath.textContent = recovery.backupPath;
+    dom.recoveryPath.hidden = false;
+    dom.recoveryOpenFolder.textContent = STRINGS.recoveryShowBackup;
+  } else {
+    dom.recoveryPath.textContent = "";
+    dom.recoveryPath.hidden = true;
+    dom.recoveryOpenFolder.textContent =
+      recovery.kind === "newer-version"
+        ? STRINGS.recoveryShowFile
+        : STRINGS.recoveryOpenFolder;
+  }
+  dom.recoveryPanel.hidden = false;
+}
+
+/**
+ * Refreshes a visible untouched `newer-version` notice after a settings write,
+ * so it switches from "left untouched on disk" to showing the backup that the
+ * write just created.
+ */
+async function refreshPendingRecovery(): Promise<void> {
+  if (
+    recoveryDismissed ||
+    !activeRecovery ||
+    activeRecovery.kind !== "newer-version" ||
+    activeRecovery.backupPath !== null
+  ) {
+    return;
+  }
+  let next: ConfigRecovery | null;
+  try {
+    next = await getConfigRecovery();
+  } catch (err) {
+    console.error("could not refresh the settings recovery notice", err);
+    return;
+  }
+  if (recoveryDismissed) return;
+  if (!next) {
+    activeRecovery = null;
+    dom.recoveryPanel.hidden = true;
+    return;
+  }
+  activeRecovery = next;
+  renderConfigRecovery(next);
+}
+
 /**
  * Tells the user, once, that this launch could not read their saved settings.
  * The panel is wired here rather than in `wireEvents` because it only exists
@@ -252,18 +405,8 @@ async function bootConfigRecovery(): Promise<void> {
   }
   if (!recovery) return;
 
-  const reason =
-    recovery.kind === "newer-version" && recovery.someFieldsReset
-      ? STRINGS.newerVersionWithResets
-      : STRINGS.recoveryReason[recovery.kind];
-  if (recovery.backupPath) {
-    dom.recoveryMessage.textContent = `${reason} ${STRINGS.recoveredWithBackup}`;
-    dom.recoveryPath.textContent = recovery.backupPath;
-    dom.recoveryPath.hidden = false;
-  } else {
-    dom.recoveryMessage.textContent = `${reason} ${STRINGS.recoveredWithoutBackup}`;
-  }
-  dom.recoveryPanel.hidden = false;
+  activeRecovery = recovery;
+  renderConfigRecovery(recovery);
 
   dom.recoveryOpenFolder.addEventListener("click", async () => {
     dom.recoveryStatus.textContent = "";
@@ -274,6 +417,8 @@ async function bootConfigRecovery(): Promise<void> {
     }
   });
   dom.recoveryDismiss.addEventListener("click", async () => {
+    recoveryDismissed = true;
+    activeRecovery = null;
     dom.recoveryPanel.hidden = true;
     try {
       await dismissConfigRecovery();
@@ -599,6 +744,7 @@ export async function bootSettings(): Promise<void> {
   // snapshot, so the offer goes with it.
   configureWrites({
     beforeWrite: clearUndo,
+    afterWrite: () => void refreshPendingRecovery(),
     changedElsewhere: clearUndo,
     render: () => {
       renderBehaviour();

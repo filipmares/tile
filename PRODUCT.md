@@ -26,7 +26,7 @@ Move, size, and throw the focused window with a single keyboard chord across mac
 - **Four windows:** Settings, Welcome, About, and Software Update (`apps/tile/src/window.rs`). Tile ignores its own windows when placing, so shortcuts move the window behind them.
 - **Mixed-DPI multi-monitor.** Placement uses fractions of each display's native work area (`pt` on macOS, physical `px` on Windows).
 - **OS constraints.** macOS requires Accessibility permission; Windows uses `RegisterHotKey` plus a selective low-level hook (`WH_KEYBOARD_LL`, re-armed automatically on wake/unlock) and cannot move elevated windows unless Tile runs elevated.
-- **Immediate, resilient settings.** Controls save immediately with inline error feedback, **Restore defaults** offers **Undo**, and unreadable, partially invalid, or newer `config.json` files are backed up as `config.corrupt-<timestamp>.json` (skipping saves for that session if backup fails).
+- **Immediate, resilient settings.** Controls save immediately with inline error feedback, **Restore defaults** offers **Undo**, unreadable or partially invalid `config.json` files are backed up as `config.corrupt-<timestamp>.json` with exact reset fields reported in Settings (skipping saves for that session if backup fails), and newer-schema files (`v<N>`) stay untouched on disk until settings are changed, backing up to `config.v<N>-backup-<timestamp>.json` first (refusing the save if backup fails).
 
 ## Capabilities and Constraints
 

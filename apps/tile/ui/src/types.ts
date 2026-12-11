@@ -262,7 +262,8 @@ export interface BuildInfo {
 
 export interface ConfigRecovery {
   kind: "corrupt" | "partial-reset" | "newer-version";
-  someFieldsReset: boolean;
+  resetFields: string[];
+  schemaVersion: number | null;
   backupPath: string | null;
 }
 
