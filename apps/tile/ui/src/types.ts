@@ -182,13 +182,17 @@ export type CycleSize =
   | "two-thirds"
   | "three-quarters";
 
-/** Cycle sizes in the canonical cycle order, with their labels. */
-export const CYCLE_SIZES: ReadonlyArray<{ id: CycleSize; label: string }> = [
-  { id: "three-quarters", label: "¾" },
-  { id: "two-thirds", label: "⅔" },
-  { id: "one-half", label: "½" },
-  { id: "one-third", label: "⅓" },
-  { id: "one-quarter", label: "¼" },
+/** Cycle sizes in the canonical cycle order, with display and accessible labels. */
+export const CYCLE_SIZES: ReadonlyArray<{
+  id: CycleSize;
+  label: string;
+  ariaLabel: string;
+}> = [
+  { id: "three-quarters", label: "3/4", ariaLabel: "Three quarters" },
+  { id: "two-thirds", label: "2/3", ariaLabel: "Two thirds" },
+  { id: "one-half", label: "1/2", ariaLabel: "One half" },
+  { id: "one-third", label: "1/3", ariaLabel: "One third" },
+  { id: "one-quarter", label: "1/4", ariaLabel: "One quarter" },
 ];
 
 /** `AnimationConfig` — how a window travels to its new frame. */

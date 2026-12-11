@@ -196,7 +196,7 @@ Window bounds live in `apps/tile/src/window.rs` with single-column layouts in `a
 
 - **Settings (`520 × 560`, min `440 × 460`, resizable):** Four inset panes (`9px` gap):
   1. **Shortcuts** — `Move & size` and `Switch display` modifier keycap strips + `+` + fixed arrow chip (`← ↑ ↓ →`), plus the composed-gesture footnote.
-  2. **Repeat press** — `Cycle window widths` toggle + inline fraction pills (`¾ ⅔ ½ ⅓ ¼`).
+  2. **Repeat press** — `Cycle window widths` toggle + inline fraction pills (`3/4`, `2/3`, `1/2`, `1/3`, `1/4`).
   3. **Spacing** — `Between` numeric well (`pt` / `px`) and joined `T / B / L / R` edge-gap pill.
   4. **System** — `Animate snaps` toggle with `40–1000 ms` hairline slider, login-item toggle, and mono version tag.
   - Bottom-aligned footer with `Show welcome guide` and `Restore defaults` (plus `Undo`). Wraps cleanly below `460px`.
