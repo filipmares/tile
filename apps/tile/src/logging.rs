@@ -38,6 +38,28 @@ const SESSION_MARKER: &str = "session.running";
 
 static LOG_DIR: OnceLock<PathBuf> = OnceLock::new();
 static LOG_FILE: OnceLock<Mutex<RotatingFile>> = OnceLock::new();
+static PREVIOUS_SESSION: OnceLock<PreviousSession> = OnceLock::new();
+
+/// Whether the previous session exited cleanly, determined at [`begin_session`]
+/// from the presence of `session.running`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreviousSession {
+    /// No leftover marker was present at startup.
+    Clean,
+    /// The marker was still present; carries a sanitized `pid=... version=...`
+    /// summary when the marker matched Tile's format.
+    Unclean { previous: Option<String> },
+    /// No log directory was available or the marker could not be checked.
+    Unknown,
+}
+
+/// What [`begin_session`] observed about the previous run.
+pub fn previous_session() -> PreviousSession {
+    PREVIOUS_SESSION
+        .get()
+        .cloned()
+        .unwrap_or(PreviousSession::Unknown)
+}
 
 /// Where the logs of this kind of build live.
 ///
@@ -104,6 +126,7 @@ pub fn init(kind: BuildKind) {
 /// running copy's marker for a crash.
 pub fn begin_session() {
     let Some(dir) = active_log_dir() else {
+        let _ = PREVIOUS_SESSION.set(PreviousSession::Unknown);
         return;
     };
     if let Some(file) = LOG_FILE.get() {
@@ -112,7 +135,9 @@ pub fn begin_session() {
         }
     }
     let marker = dir.join(SESSION_MARKER);
-    if let Ok(previous) = fs::read_to_string(&marker) {
+    let (status, raw_previous) = inspect_session_marker(&marker);
+    let _ = PREVIOUS_SESSION.set(status);
+    if let Some(previous) = raw_previous {
         log::warn!(
             "the previous Tile session ({}) did not exit cleanly: it was killed (for example \
              by an installer), crashed, or the machine lost power. Its last lines are at the \
@@ -128,6 +153,40 @@ pub fn begin_session() {
     if let Err(err) = fs::write(&marker, contents) {
         log::warn!("could not write the session marker: {err}");
     }
+}
+
+fn inspect_session_marker(marker: &Path) -> (PreviousSession, Option<String>) {
+    match fs::read_to_string(marker) {
+        Ok(previous) => {
+            let summary = sanitize_session_marker(&previous);
+            (
+                PreviousSession::Unclean { previous: summary },
+                Some(previous),
+            )
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => (PreviousSession::Clean, None),
+        Err(_) => (PreviousSession::Unknown, None),
+    }
+}
+
+/// Accepts only Tile's `pid=<digits> version=<semver>` marker format so
+/// corrupted marker contents can never leak arbitrary text into diagnostics.
+fn sanitize_session_marker(raw: &str) -> Option<String> {
+    let mut parts = raw.split_whitespace();
+    let pid = parts.next()?.strip_prefix("pid=")?;
+    let version = parts.next()?.strip_prefix("version=")?;
+    if parts.next().is_some()
+        || pid.is_empty()
+        || !pid.bytes().all(|b| b.is_ascii_digit())
+        || version.is_empty()
+        || version.len() > 32
+        || !version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+    {
+        return None;
+    }
+    Some(format!("pid={pid} version={version}"))
 }
 
 /// Marks the current session as having exited in an orderly way and flushes
@@ -383,5 +442,30 @@ mod tests {
         let huge = vec![b'b'; MAX_FILE_BYTES as usize + 10];
         file.write_record(&huge).unwrap();
         assert_eq!(file.len(), MAX_FILE_BYTES + 10);
+    }
+
+    #[test]
+    fn session_marker_inspection_distinguishes_clean_unclean_and_sanitizes_content() {
+        let dir = TempDir::new();
+        let marker = dir.0.join(SESSION_MARKER);
+
+        assert_eq!(
+            inspect_session_marker(&marker),
+            (PreviousSession::Clean, None)
+        );
+
+        fs::write(&marker, "pid=1234 version=0.11.2\n").unwrap();
+        let (status, raw) = inspect_session_marker(&marker);
+        assert_eq!(
+            status,
+            PreviousSession::Unclean {
+                previous: Some("pid=1234 version=0.11.2".into()),
+            }
+        );
+        assert!(raw.is_some());
+
+        fs::write(&marker, "C:\\Users\\secret\\weird stuff\n").unwrap();
+        let (status, _) = inspect_session_marker(&marker);
+        assert_eq!(status, PreviousSession::Unclean { previous: None });
     }
 }

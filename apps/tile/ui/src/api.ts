@@ -34,6 +34,12 @@ export const dismissConfigRecovery = (): Promise<void> =>
 export const revealConfigBackup = (): Promise<void> =>
   invoke("reveal_config_backup");
 
+/** Opens the active log folder in the file manager. */
+export const openLogFolder = (): Promise<void> => invoke("open_log_folder");
+
+/** Returns a sanitized plain-text diagnostics report for troubleshooting. */
+export const getDebugInfo = (): Promise<string> => invoke("get_debug_info");
+
 /** Updates the modifier combination shared by `group`. */
 export const setGroupModifiers = (
   group: ShortcutGroup,

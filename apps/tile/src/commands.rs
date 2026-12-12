@@ -479,6 +479,58 @@ pub fn get_update_status(manager: State<'_, Arc<UpdateManager>>) -> UpdateStatus
     manager.status().into()
 }
 
+/// Opens the active log folder in the file manager. The path comes strictly
+/// from backend state, never from the UI.
+#[tauri::command]
+pub fn open_log_folder<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+
+    let dir = crate::logging::active_log_dir()
+        .ok_or_else(|| "Tile has no log folder on this machine.".to_string())?;
+    app.opener()
+        .open_path(dir.display().to_string(), None::<&str>)
+        .map_err(|err| err.to_string())
+}
+
+/// Returns a privacy-safe plain-text diagnostics report for bug reports and
+/// local troubleshooting.
+#[tauri::command]
+pub fn get_debug_info<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, Shared>,
+    updates: State<'_, Arc<UpdateManager>>,
+) -> String {
+    let permission = crate::permission::refresh(&app, false).map_err(|err| err.to_string());
+    let screens = state.screens().map_err(|err| err.to_string());
+    let home_dir = crate::diagnostics::current_home_dir();
+    let launched_by_login_item = autostart::launched_by_login_item(std::env::args().skip(1));
+    let snapshot = crate::diagnostics::DebugSnapshot {
+        version: env!("CARGO_PKG_VERSION"),
+        build_kind: state.build_kind(),
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        pid: std::process::id(),
+        launched_by_login_item,
+        uptime: state.uptime(),
+        previous_session: crate::logging::previous_session(),
+        permission,
+        macos_bundled: cfg!(target_os = "macos")
+            .then(|| crate::permission::running_app_bundle().is_some()),
+        update_status: updates.status(),
+        screens,
+        hotkey_status: state.hotkey_status(),
+        windows_hook_diagnostics: state.hook_diagnostics(),
+        config: state.config(),
+        config_recovery: state.initial_config_recovery(),
+        saves_blocked: state.saves_blocked(),
+        config_dir: state.config_dir().map(std::path::Path::to_path_buf),
+        log_dir: crate::logging::active_log_dir().map(std::path::Path::to_path_buf),
+        home_dir,
+        recent_actions: state.recent_actions(),
+    };
+    crate::diagnostics::format_debug_info(&snapshot)
+}
+
 /// Opens the dedicated update window, optionally starting a check on arrival.
 /// Used by the About window, whose only update affordance is to hand the user
 /// over to the screen that can actually install one.

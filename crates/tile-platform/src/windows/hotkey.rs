@@ -70,8 +70,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::{
-    HotkeyApplyReport, HotkeyBackend, HotkeyBinding, HotkeyBindingStatus, HotkeyRoute,
-    HotkeyStatusListener, PlatformError, Result,
+    HookDiagnosticsReader, HookDiagnosticsSummary, HotkeyApplyReport, HotkeyBackend, HotkeyBinding,
+    HotkeyBindingStatus, HotkeyRoute, HotkeyStatusListener, PlatformError, Result,
 };
 
 const COMMAND_MESSAGE: u32 = WM_APP + 0x544;
@@ -149,6 +149,38 @@ thread_local! {
     static DISPLAY_STATE: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
+#[derive(Clone, Copy)]
+struct HookEventMetrics {
+    swallowed: bool,
+    tile_tagged: bool,
+    alt_tab_down: bool,
+    handling: Duration,
+    downstream: Duration,
+}
+
+impl HookEventMetrics {
+    fn from_hook(
+        swallowed: bool,
+        message: u32,
+        kb: &KBDLLHOOKSTRUCT,
+        handling: Duration,
+        downstream: Duration,
+    ) -> Self {
+        let tile_tagged = kb.dwExtraInfo == INJECTED_TAG;
+        let alt_tab_down = !tile_tagged
+            && kb.vkCode == u32::from(VK_TAB.0)
+            && (kb.flags.0 & LLKHF_ALTDOWN.0) != 0
+            && matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+        Self {
+            swallowed,
+            tile_tagged,
+            alt_tab_down,
+            handling,
+            downstream,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct HookDiagnostics {
     events: u64,
@@ -161,6 +193,7 @@ struct HookDiagnostics {
 }
 
 impl HookDiagnostics {
+    #[cfg(test)]
     fn record(
         &mut self,
         swallowed: bool,
@@ -169,21 +202,114 @@ impl HookDiagnostics {
         handling: Duration,
         downstream: Duration,
     ) {
-        let tile_tagged = kb.dwExtraInfo == INJECTED_TAG;
-        let alt_tab_down = !tile_tagged
-            && kb.vkCode == u32::from(VK_TAB.0)
-            && (kb.flags.0 & LLKHF_ALTDOWN.0) != 0
-            && matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+        self.record_metrics(HookEventMetrics::from_hook(
+            swallowed, message, kb, handling, downstream,
+        ));
+    }
+
+    fn record_metrics(&mut self, metrics: HookEventMetrics) {
         self.events = self.events.saturating_add(1);
-        self.swallowed = self.swallowed.saturating_add(u64::from(swallowed));
-        self.tile_tagged = self.tile_tagged.saturating_add(u64::from(tile_tagged));
-        self.alt_tab_down = self.alt_tab_down.saturating_add(u64::from(alt_tab_down));
+        self.swallowed = self.swallowed.saturating_add(u64::from(metrics.swallowed));
+        self.tile_tagged = self
+            .tile_tagged
+            .saturating_add(u64::from(metrics.tile_tagged));
+        self.alt_tab_down = self
+            .alt_tab_down
+            .saturating_add(u64::from(metrics.alt_tab_down));
         self.alt_tab_swallowed = self
             .alt_tab_swallowed
-            .saturating_add(u64::from(alt_tab_down && swallowed));
-        self.max_handling = self.max_handling.max(handling);
-        self.max_downstream = self.max_downstream.max(downstream);
+            .saturating_add(u64::from(metrics.alt_tab_down && metrics.swallowed));
+        self.max_handling = self.max_handling.max(metrics.handling);
+        self.max_downstream = self.max_downstream.max(metrics.downstream);
     }
+}
+
+/// Lock-free cumulative hook counters readable from any thread without
+/// messaging the owner thread or blocking the hook callback.
+struct AtomicHookDiagnostics {
+    events: AtomicU64,
+    swallowed: AtomicU64,
+    tile_tagged: AtomicU64,
+    alt_tab_down: AtomicU64,
+    alt_tab_swallowed: AtomicU64,
+    max_handling_us: AtomicU64,
+    max_downstream_us: AtomicU64,
+}
+
+impl AtomicHookDiagnostics {
+    const fn new() -> Self {
+        Self {
+            events: AtomicU64::new(0),
+            swallowed: AtomicU64::new(0),
+            tile_tagged: AtomicU64::new(0),
+            alt_tab_down: AtomicU64::new(0),
+            alt_tab_swallowed: AtomicU64::new(0),
+            max_handling_us: AtomicU64::new(0),
+            max_downstream_us: AtomicU64::new(0),
+        }
+    }
+
+    fn reset(&self) {
+        self.events.store(0, Ordering::Relaxed);
+        self.swallowed.store(0, Ordering::Relaxed);
+        self.tile_tagged.store(0, Ordering::Relaxed);
+        self.alt_tab_down.store(0, Ordering::Relaxed);
+        self.alt_tab_swallowed.store(0, Ordering::Relaxed);
+        self.max_handling_us.store(0, Ordering::Relaxed);
+        self.max_downstream_us.store(0, Ordering::Relaxed);
+    }
+
+    fn record_metrics(&self, metrics: HookEventMetrics) {
+        self.events.fetch_add(1, Ordering::Relaxed);
+        if metrics.swallowed {
+            self.swallowed.fetch_add(1, Ordering::Relaxed);
+        }
+        if metrics.tile_tagged {
+            self.tile_tagged.fetch_add(1, Ordering::Relaxed);
+        }
+        if metrics.alt_tab_down {
+            self.alt_tab_down.fetch_add(1, Ordering::Relaxed);
+            if metrics.swallowed {
+                self.alt_tab_swallowed.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let handling_us = u64::try_from(metrics.handling.as_micros()).unwrap_or(u64::MAX);
+        if handling_us > self.max_handling_us.load(Ordering::Relaxed) {
+            self.max_handling_us
+                .fetch_max(handling_us, Ordering::Relaxed);
+        }
+        let downstream_us = u64::try_from(metrics.downstream.as_micros()).unwrap_or(u64::MAX);
+        if downstream_us > self.max_downstream_us.load(Ordering::Relaxed) {
+            self.max_downstream_us
+                .fetch_max(downstream_us, Ordering::Relaxed);
+        }
+    }
+
+    fn snapshot(&self, tracked_swallowed: u32) -> HookDiagnosticsSummary {
+        HookDiagnosticsSummary {
+            events: self.events.load(Ordering::Relaxed),
+            swallowed: self.swallowed.load(Ordering::Relaxed),
+            tile_tagged: self.tile_tagged.load(Ordering::Relaxed),
+            alt_tab_down: self.alt_tab_down.load(Ordering::Relaxed),
+            alt_tab_swallowed: self.alt_tab_swallowed.load(Ordering::Relaxed),
+            max_handling_us: self.max_handling_us.load(Ordering::Relaxed),
+            max_downstream_us: self.max_downstream_us.load(Ordering::Relaxed),
+            tracked_swallowed,
+        }
+    }
+}
+
+static HOOK_DIAGNOSTICS_TOTALS: AtomicHookDiagnostics = AtomicHookDiagnostics::new();
+
+fn tracked_key_count(bits: &[AtomicU64; 8]) -> u32 {
+    bits.iter()
+        .map(|word| word.load(Ordering::Relaxed).count_ones())
+        .sum()
+}
+
+/// Non-blocking snapshot of the Windows keyboard hook's cumulative diagnostics.
+pub fn hook_diagnostics_summary() -> HookDiagnosticsSummary {
+    HOOK_DIAGNOSTICS_TOTALS.snapshot(tracked_key_count(&SWALLOWED_KEYS))
 }
 
 struct HookDiagnosticSummary {
@@ -1014,6 +1140,10 @@ impl HotkeyBackend for WindowsHotkeyBackend {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(listener);
     }
 
+    fn diagnostics_reader(&self) -> Option<HookDiagnosticsReader> {
+        Some(std::sync::Arc::new(hook_diagnostics_summary))
+    }
+
     fn shutdown(&mut self) {
         if self.shutdown_done {
             return;
@@ -1078,6 +1208,7 @@ fn owner_thread_main(
             listener,
             compose_modifiers: None,
         };
+        HOOK_DIAGNOSTICS_TOTALS.reset();
         HOOK_DISPATCH.with(|dispatch| {
             *dispatch.borrow_mut() = Some(HookDispatch {
                 sender: events,
@@ -1825,10 +1956,7 @@ impl OwnerState {
                 context,
                 sample,
                 hook_installed: self.hook.is_some(),
-                tracked_swallowed: SWALLOWED_KEYS
-                    .iter()
-                    .map(|word| word.load(Ordering::Relaxed).count_ones())
-                    .sum(),
+                tracked_swallowed: tracked_key_count(&SWALLOWED_KEYS),
             });
         }
     }
@@ -2254,12 +2382,16 @@ unsafe extern "system" fn low_level_keyboard_proc(
     } else {
         downstream_started.elapsed()
     };
-    // Keep file I/O outside the callback; the owner drains this at watchdog/recovery boundaries.
+    // Keep file I/O outside the callback; the owner drains `HOOK_DIAGNOSTICS`
+    // at watchdog/recovery boundaries while `HOOK_DIAGNOSTICS_TOTALS` exposes
+    // lock-free cumulative counters to read-only callers.
+    let metrics = HookEventMetrics::from_hook(swallowed, wparam.0 as u32, kb, handling, downstream);
     let _ = HOOK_DIAGNOSTICS.try_with(|diagnostics| {
         let mut sample = diagnostics.get();
-        sample.record(swallowed, wparam.0 as u32, kb, handling, downstream);
+        sample.record_metrics(metrics);
         diagnostics.set(sample);
     });
+    HOOK_DIAGNOSTICS_TOTALS.record_metrics(metrics);
     result
 }
 
@@ -3688,5 +3820,61 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    #[test]
+    fn atomic_hook_diagnostics_track_totals_peaks_and_reset() {
+        let diag = AtomicHookDiagnostics::new();
+        let alt_tab = KBDLLHOOKSTRUCT {
+            vkCode: u32::from(VK_TAB.0),
+            flags: LLKHF_ALTDOWN,
+            ..Default::default()
+        };
+        diag.record_metrics(HookEventMetrics::from_hook(
+            false,
+            WM_SYSKEYDOWN,
+            &alt_tab,
+            Duration::from_micros(35),
+            Duration::from_micros(120),
+        ));
+        diag.record_metrics(HookEventMetrics::from_hook(
+            true,
+            WM_KEYDOWN,
+            &KBDLLHOOKSTRUCT {
+                vkCode: u32::from(VK_LEFT.0),
+                ..Default::default()
+            },
+            Duration::from_micros(90),
+            Duration::ZERO,
+        ));
+        diag.record_metrics(HookEventMetrics::from_hook(
+            false,
+            WM_KEYDOWN,
+            &KBDLLHOOKSTRUCT {
+                vkCode: u32::from(VK_NONAME.0),
+                dwExtraInfo: INJECTED_TAG,
+                ..Default::default()
+            },
+            Duration::from_micros(10),
+            Duration::from_micros(40),
+        ));
+
+        let snap = diag.snapshot(2);
+        assert_eq!(
+            snap,
+            HookDiagnosticsSummary {
+                events: 3,
+                swallowed: 1,
+                tile_tagged: 1,
+                alt_tab_down: 1,
+                alt_tab_swallowed: 0,
+                max_handling_us: 90,
+                max_downstream_us: 120,
+                tracked_swallowed: 2,
+            }
+        );
+
+        diag.reset();
+        assert_eq!(diag.snapshot(0), HookDiagnosticsSummary::default());
     }
 }
