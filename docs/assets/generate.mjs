@@ -31,6 +31,17 @@ const ICON_SVG_PATH = path.resolve(
   "source",
   "icon.svg"
 );
+const ALLO_FONT_PATH = path.resolve(
+  __dirname,
+  "..",
+  "..",
+  "apps",
+  "tile",
+  "ui",
+  "src",
+  "fonts",
+  "AlloVariableFriendly.woff2"
+);
 
 const FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -1200,6 +1211,7 @@ function buildHeroFrames() {
 function buildHeroHtml(themeName) {
   const t = THEMES[themeName];
   const brandIcon = loadBrandIconSvg(20, `hero-${themeName}-icon`);
+  const alloFontBase64 = fs.readFileSync(ALLO_FONT_PATH).toString("base64");
   const iconShadow =
     themeName === "dark"
       ? "drop-shadow(0 1px 3px rgba(0, 0, 0, 0.48))"
@@ -1209,13 +1221,20 @@ function buildHeroHtml(themeName) {
 <head>
 <meta charset="utf-8">
 <style>
+  @font-face {
+    font-family: "Allo";
+    src: url("data:font/woff2;base64,${alloFontBase64}") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: block;
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: ${HERO_W}px;
     height: ${HERO_H}px;
     background: transparent;
     overflow: hidden;
-    font-family: ${FONT_STACK};
+    font-family: "Allo", ${FONT_STACK};
     -webkit-font-smoothing: antialiased;
     color: ${t.text};
   }
@@ -1784,10 +1803,10 @@ async function loadHtml(cdp, html) {
     frameId: frameTree.frame.id,
     html,
   });
-  // Wait for two animation frames so fonts and layout settle
+  // Wait for fonts and two animation frames so layout settles
   await cdp.send("Runtime.evaluate", {
     expression:
-      "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
+      "document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))",
     awaitPromise: true,
   });
 }
@@ -1798,6 +1817,13 @@ async function renderHeroWebp(cdp, img2webpPath, themeName, previewDir) {
   try {
     await setViewport(cdp, HERO_W, HERO_H, HERO_DPR);
     await loadHtml(cdp, buildHeroHtml(themeName));
+    const fontCheck = await cdp.send("Runtime.evaluate", {
+      expression: `[...document.fonts].some(f => f.family.replace(/^["']|["']$/g, "") === "Allo" && f.status === "loaded")`,
+      returnByValue: true,
+    });
+    if (!fontCheck.result?.value) {
+      throw new Error("Allo font failed to load in hero renderer");
+    }
 
     const img2webpArgs = ["-loop", "0"];
     const keyPreviewIndices = new Set([0, 4, 43, 51, 64, 78]);

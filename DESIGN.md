@@ -51,12 +51,12 @@ colors:
   prism-cool-caustic: "#67e8f9"
 typography:
   sans-mac:
-    fontFamily: "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"Segoe UI\", \"Helvetica Neue\", Arial, sans-serif"
+    fontFamily: "\"Allo\", -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"Segoe UI\", \"Helvetica Neue\", Arial, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.45
   sans-win:
-    fontFamily: "\"Segoe UI Variable Text\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif"
+    fontFamily: "\"Allo\", \"Segoe UI Variable Text\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.45
@@ -161,7 +161,7 @@ Tile's UI is monochrome, tactile, and native to its host OS (`html[data-os="mac"
 
 - Dual-platform native craft via `data-os="mac"` (specular inset panes, frosted caps, pill buttons) and `data-os="win"` (Fluent 2 Mica gradients, `6px` cards, `4px` sculpted controls, WinUI 3 hollow-OFF `ToggleSwitch`es).
 - Single-jewel brand discipline: Morning Peach Prism carries all brand color, rendered directly on `<img>` without CSS corner clipping and grounded by alpha-conforming warm-violet drop shadows.
-- System-native typography (SF Pro / Segoe UI Variable + tabular monospace) with zero bundled webfonts.
+- Bundled [Allo](https://allo.joshpuckett.me) variable sans (`AlloVariableFriendly.woff2`, SIL OFL 1.1) with native system fallbacks and tabular monospace.
 - Platform-accurate geometry units: points (`pt`) on macOS and physical pixels (`px`) on Windows.
 - `6px` semantic LED dots (`emerald`, `amber`, `coral`, `accent`, `muted`) with subtle halos for live state.
 - All transitions and animations live inside `@media (prefers-reduced-motion: no-preference)`.
@@ -184,7 +184,7 @@ Canonical CSS custom properties live in `apps/tile/ui/src/styles.css` (mirrored 
 
 ## Typography
 
-**The System Face Rule.** Never ship a custom webfont. Tile speaks with the operating system's native sans (`--font-sans`) and monospace (`--font-mono`) faces.
+**The Typeface Rule.** Tile bundles [Allo](https://allo.joshpuckett.me) by Josh Puckett (`apps/tile/ui/src/fonts/AlloVariableFriendly.woff2`, SIL OFL 1.1) as its primary UI sans face (`--font-sans`), with variable weight (`100–900`) and automatic optical sizing (`9–32`) at Friendly roundness (`50`), falling back to OS-native sans faces. Monospace controls and technical readouts stay on platform-native monospace (`--font-mono`).
 
 **The Tabular Figures Rule.** Every live numeric readout, gap well, millisecond value, version tag, fraction pill, and keycap uses `font-variant-numeric: tabular-nums` so layout geometry never twitches.
 
@@ -224,5 +224,5 @@ Window bounds live in `apps/tile/src/window.rs` with single-column layouts in `a
 - **Do** express backend-native spacing distances in platform-accurate units (`pt` on macOS, `px` on Windows) with `tabular-nums`.
 - **Do** keep transitions and animations inside `@media (prefers-reduced-motion: no-preference)` and preserve `:focus-visible` and `@media (forced-colors: active)` support.
 - **Don't** add brand gradients or decorative colors to UI chrome outside the app mark (`--stage-wall` in `#welcome` is the sole exception), or clip the app mark with CSS `border-radius`.
-- **Don't** bundle webfonts/icon packs, use solid-red destructive fills, call backend distances universally `"px"`, or let state changes shift layout.
+- **Don't** add extra webfonts beyond bundled Allo or external icon packs, use solid-red destructive fills, call backend distances universally `"px"`, or let state changes shift layout.
 

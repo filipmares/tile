@@ -232,4 +232,4 @@ cd apps/tile
 
 Local checkouts build in isolated `Tile-Development` mode so they never touch an installed copy's settings or login item. See **[PRIVACY.md](PRIVACY.md)** for network connections, permissions, and local data, **[CONTRIBUTING.md](CONTRIBUTING.md)** for architecture, development builds, and CI checks, and **[DESIGN.md](DESIGN.md)** for the UI design system.
 
-Released under the **[MIT License](LICENSE)**, © 2026 Filip Mares.
+Released under the **[MIT License](LICENSE)**, © 2026 Filip Mares. UI typeface: [Allo](https://allo.joshpuckett.me) by Josh Puckett ([SIL OFL 1.1](apps/tile/ui/src/fonts/OFL.txt)).

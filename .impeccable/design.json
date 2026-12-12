@@ -163,12 +163,12 @@
     },
     "typographyMeta": {
       "sans-mac": {
-        "displayName": "macOS System UI Sans",
-        "purpose": "Primary interface text on macOS (-apple-system / SF Pro Text)."
+        "displayName": "macOS UI Sans (Allo)",
+        "purpose": "Primary interface text on macOS (bundled Allo Variable Friendly with -apple-system / SF Pro Text fallback)."
       },
       "sans-win": {
-        "displayName": "Windows 11 System UI Sans",
-        "purpose": "Primary interface text on Windows 11 (Segoe UI Variable Text)."
+        "displayName": "Windows 11 UI Sans (Allo)",
+        "purpose": "Primary interface text on Windows 11 (bundled Allo Variable Friendly with Segoe UI Variable Text fallback)."
       },
       "mono-mac": {
         "displayName": "macOS Tabular Monospace",
@@ -380,7 +380,7 @@
     "keyCharacteristics": [
       "Dual-platform native craft via data-os=\"mac\" (specular inset panes, frosted caps, pill buttons) and data-os=\"win\" (Fluent 2 Mica gradients, 6px cards, 4px sculpted controls, WinUI 3 hollow-OFF ToggleSwitches).",
       "Single-jewel brand discipline: Morning Peach Prism carries all brand color, rendered directly on <img> without CSS corner clipping and grounded by alpha-conforming warm-violet drop shadows.",
-      "System-native typography (SF Pro / Segoe UI Variable + tabular monospace) with zero bundled webfonts.",
+      "Bundled Allo variable sans (AlloVariableFriendly.woff2, SIL OFL 1.1) with native system fallbacks and tabular monospace.",
       "Platform-accurate geometry units: points (pt) on macOS and physical pixels (px) on Windows.",
       "6px semantic LED dots (emerald, amber, coral, accent, muted) with subtle halos for live state.",
       "All transitions and animations live inside @media (prefers-reduced-motion: no-preference)."
@@ -402,8 +402,8 @@
         "section": "colors"
       },
       {
-        "name": "The System Face Rule",
-        "body": "Never ship a custom webfont. Tile speaks with the operating system's native sans (--font-sans) and monospace (--font-mono) faces.",
+        "name": "The Typeface Rule",
+        "body": "Tile bundles Allo by Josh Puckett (apps/tile/ui/src/fonts/AlloVariableFriendly.woff2, SIL OFL 1.1) as its primary UI sans face (--font-sans) with OS-native sans fallbacks, while keeping technical readouts and numeric wells on platform-native monospace (--font-mono).",
         "section": "typography"
       },
       {
@@ -425,7 +425,7 @@
     ],
     "donts": [
       "Don't add brand gradients or decorative colors to UI chrome outside the app mark (--stage-wall in #welcome is the sole exception), or clip the app mark with CSS border-radius.",
-      "Don't bundle webfonts/icon packs, use solid-red destructive fills, call backend distances universally \"px\", or let state changes shift layout."
+      "Don't add extra webfonts beyond bundled Allo or external icon packs, use solid-red destructive fills, call backend distances universally \"px\", or let state changes shift layout."
     ]
   }
 }

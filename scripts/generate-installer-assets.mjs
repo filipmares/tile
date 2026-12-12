@@ -44,6 +44,15 @@ const ICON_SVG_PATH = path.join(
   "source",
   "icon.svg",
 );
+const ALLO_FONT_PATH = path.join(
+  REPO_ROOT,
+  "apps",
+  "tile",
+  "ui",
+  "src",
+  "fonts",
+  "AlloVariableFriendly.woff2",
+);
 
 const DMG_BACKGROUND_PATH = path.join(
   REPO_ROOT,
@@ -459,8 +468,8 @@ function buildRendererHtml(dmgLayout, includePreviews) {
       const SOCIAL_H = ${SOCIAL_HEIGHT};
       const INCLUDE_PREVIEWS = ${JSON.stringify(includePreviews)};
 
-      const SANS_MAC = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
-      const SANS_WIN = '"Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif';
+      const SANS_MAC = '"Allo", -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+      const SANS_WIN = '"Allo", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif';
       const MONO = '"JetBrains Mono", "Cascadia Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
       function loadImage(url) {
@@ -1413,6 +1422,14 @@ function buildRendererHtml(dmgLayout, includePreviews) {
       }
 
       async function run() {
+        const alloFace = new FontFace(
+          "Allo",
+          'url("/allo.woff2") format("woff2")',
+          { weight: "100 900", style: "normal" },
+        );
+        document.fonts.add(await alloFace.load());
+        await document.fonts.ready;
+
         const iconImg = await loadImage("/icon.svg");
         const iconMaster = createCanvas(1024, 1024);
         iconMaster.ctx.drawImage(iconImg, 0, 0, 1024, 1024);
@@ -1722,6 +1739,7 @@ function parseArgs(argv) {
 async function main() {
   const { checkMode, previewDir } = parseArgs(process.argv.slice(2));
   const iconSvg = fs.readFileSync(ICON_SVG_PATH, "utf8");
+  const alloFont = fs.readFileSync(ALLO_FONT_PATH);
   const dmgLayout = loadDmgLayout();
   const browserPath = findBrowser();
 
@@ -1732,6 +1750,10 @@ async function main() {
       "/icon.svg": {
         contentType: "image/svg+xml; charset=utf-8",
         body: iconSvg,
+      },
+      "/allo.woff2": {
+        contentType: "font/woff2",
+        body: alloFont,
       },
     },
   );
