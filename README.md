@@ -15,6 +15,7 @@
   <a href="#how-it-works">How it works</a> ·
   <a href="#settings">Settings</a> ·
   <a href="#platform-notes">Platform notes</a> ·
+  <a href="PRIVACY.md">Privacy</a> ·
   <a href="#build-from-source">Build from source</a>
 </p>
 
@@ -125,6 +126,8 @@ The footer includes **Show welcome guide** and **Restore defaults** (with **Undo
 - Top-level settings validate independently, so a mistyped hand-edit resets only that setting.
 - Unreadable files, partially invalid files, or files from a newer Tile version back up the original as `config.corrupt-<timestamp>.json` (up to five kept) and notify you once in Settings; if backup fails, Tile skips saving for that session to preserve your file.
 
+The four default arrow keys are layout-independent across keyboard layouts. Hand-edited letter or punctuation overrides in `config.json` follow physical ANSI positions on macOS (`kVK_ANSI_*`) and OS virtual keys on Windows.
+
 </details>
 
 ## Platform notes
@@ -154,6 +157,10 @@ Tile requires **Accessibility** permission to move other apps' windows:
 - **Automatic recovery:** Re-arms the hook and revalidates shortcuts automatically after sleep, unlock, or display wake.
 - **Window compatibility:** Supports resizable custom-titlebar apps; skips child, tool, and hidden/cloaked windows. Moving elevated (administrator) windows requires running Tile elevated.
 
+### Privacy
+
+Tile's own code collects no telemetry, usage analytics, or remote crash reports; settings and logs stay local. See **[PRIVACY.md](PRIVACY.md)** for the full list of outbound connections (GitHub update checks and Windows WebView2 installer/runtime behavior), how the Windows keyboard hook and macOS Accessibility access work, and what is stored on disk.
+
 ### Logs and troubleshooting
 
 Tile writes rotating logs (`tile.log`, `tile.1.log` … `tile.4.log`, ~1 MB each). Set `RUST_LOG=tile_app=debug,tile_platform=debug` before launching for verbose diagnostics.
@@ -162,6 +169,23 @@ Tile writes rotating logs (`tile.log`, `tile.1.log` … `tile.4.log`, ~1 MB each
 | --- | --- | --- |
 | **Windows** | `%APPDATA%\Tile\Tile\config` | `%APPDATA%\Tile\Tile\data\logs` |
 | **macOS** | `~/Library/Application Support/dev.Tile.Tile` | `~/Library/Application Support/dev.Tile.Tile/logs` |
+
+<details>
+<summary>When a window doesn't move</summary>
+
+<br>
+
+| Cause | What's happening & what to do |
+| --- | --- |
+| **Administrator window (Windows)** | Windows UIPI blocks normal-privilege apps from moving elevated windows (such as an admin PowerShell, Task Manager, or installers), returning `ERROR_ACCESS_DENIED`, and may block hotkeys while an elevated window has focus. Run Tile as administrator to manage elevated windows *(Windows' sign-in login item cannot launch elevated)*. |
+| **macOS Accessibility grant missing or stale** | macOS requires **Accessibility** access to move other apps' windows, and an update or rebuild can leave a stale permission entry. Open **System Settings ▸ Privacy & Security ▸ Accessibility** and enable **Tile**; if it is already enabled, remove it with **−** and add it again. |
+| **Unsupported or Tile's own window** | Tile skips child windows, tool windows (`WS_EX_TOOLWINDOW`), hidden or cloaked windows (`DWMWA_CLOAKED`), desktop shell windows (`Progman`/`WorkerW`), borderless Windows helpers lacking both `WS_CAPTION` and `WS_THICKFRAME`, non-standard macOS panels/sheets/dialogs, and Tile's own windows — falling back to the top movable window behind them, or doing nothing if none is open. Focus a standard, resizable app window. |
+| **Non-resizable window, minimum size, or size increments** | Fixed-size windows (such as captioned non-resizable dialogs) or apps with minimum sizes or cell increments (such as terminals) can refuse resize changes or clamp the resulting frame. Tile leaves the window at the app's allowed size, keeps size-cycle progression intact for your next press, and horizontally recenters **Center Column** when width is clamped. |
+| **macOS native Full Screen Space** | Windows in a native macOS Full Screen Space ignore desktop frame placement until they leave Full Screen, and some apps refuse or lag behind Tile's exit request. Exit Full Screen first (`⌃⌘F` or the green button), then trigger Tile. |
+| **Window already in target slot** | When size cycling is disabled — or for non-cycling actions (**Maximize**, **Restore**), or when no other distinct cycle width remains — a window already within `1 pt` (macOS) or `1` physical `px` (Windows) of the target slot is a no-op (as is **Restore** with no saved pre-Tile frame, or a display move with no monitor in that direction). With default cycling enabled, pressing the same side/center shortcut again steps to the next width instead. |
+| **Unavailable shortcut or blocked Windows hook** | A shortcut reserved by the OS (such as `Win+L`, `Ctrl+Alt+Delete`, or `F12` on Windows) or claimed by another app on macOS cannot be bound, and on Windows a blocked `WH_KEYBOARD_LL` hook disables intercepted chords until it recovers. Check **Settings ▸ Shortcuts** or the tray menu for warnings (*"Some shortcuts aren't working right now"*), test the action from the tray menu, or pick a different modifier. |
+
+</details>
 
 <details>
 <summary>Tile didn't start at sign-in</summary>
@@ -206,6 +230,6 @@ cd apps/tile
 ./ui/node_modules/.bin/tauri build --no-sign # add `--bundles nsis` on Windows for setup .exe only
 ```
 
-Local checkouts build in isolated `Tile-Development` mode so they never touch an installed copy's settings or login item. See **[CONTRIBUTING.md](CONTRIBUTING.md)** for architecture, development builds, and CI checks, and **[DESIGN.md](DESIGN.md)** for the UI design system.
+Local checkouts build in isolated `Tile-Development` mode so they never touch an installed copy's settings or login item. See **[PRIVACY.md](PRIVACY.md)** for network connections, permissions, and local data, **[CONTRIBUTING.md](CONTRIBUTING.md)** for architecture, development builds, and CI checks, and **[DESIGN.md](DESIGN.md)** for the UI design system.
 
 Released under the **[MIT License](LICENSE)**, © 2026 Filip Mares.
