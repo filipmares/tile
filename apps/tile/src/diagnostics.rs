@@ -44,7 +44,6 @@ pub struct DebugSnapshot {
     pub config_dir: Option<PathBuf>,
     pub log_dir: Option<PathBuf>,
     pub home_dir: Option<PathBuf>,
-    pub username: Option<String>,
     pub recent_actions: Vec<ActionTraceEntry>,
 }
 
@@ -106,38 +105,38 @@ pub fn format_uptime(duration: Duration) -> String {
     }
 }
 
-/// Strips user-identifying directory prefixes from a filesystem path so pasted
-/// diagnostics never leak OS usernames, machine names, or redirected profile
-/// roots (such as `\\server\profiles\alice.V6\AppData\Roaming\...`).
+/// Strips user-identifying directory components from a filesystem path so
+/// pasted diagnostics never leak OS usernames, machine names, or custom folder
+/// names — even when the account name is unknown or suffixed (such as
+/// `\\corp\AppData\alice.V6\Tile\Tile\config`).
 ///
-/// Paths under `home_dir` collapse that prefix to `~` when the remainder only
-/// contains standard non-user segments. Any other path replaces everything
-/// before the first known OS/Tile anchor (`AppData`, `Library`, `.config`,
-/// `.local`, `Tile`, `Tile-Development`, `dev.Tile.Tile`,
-/// `dev.Tile.Tile-Development`) with `<redacted>`, or keeps only the basename
-/// when no anchor is present.
-pub fn redact_path(path: &Path, home_dir: Option<&Path>, username: Option<&str>) -> String {
+/// Paths under `home_dir` collapse that prefix to `~`; all other paths drop
+/// everything before the first known OS/Tile anchor (`AppData`, `Library`,
+/// `.config`, `.local`, `Tile`, `Tile-Development`, `dev.Tile.Tile`,
+/// `dev.Tile.Tile-Development`) in favor of `<redacted>`. Every retained suffix
+/// component is then checked against an explicit allowlist of known OS/Tile
+/// directories and validated generated filenames; unknown components become
+/// `<redacted>`.
+pub fn redact_path(path: &Path, home_dir: Option<&Path>) -> String {
     let raw = path.to_string_lossy();
     let raw = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
     let windows_style = is_windows_path(raw);
     let sep = if windows_style { '\\' } else { '/' };
-    let username = username.filter(|name| !name.is_empty());
 
     if let Some(home) = home_dir {
         let home_raw = home.to_string_lossy();
         let home_raw = home_raw.strip_prefix(r"\\?\").unwrap_or(&home_raw);
         if let Some(collapsed) = strip_home_prefix(raw, home_raw, windows_style) {
-            return sanitize_relative_segments(&collapsed, username, windows_style);
+            return allowlist_relative_segments(&collapsed);
         }
     }
 
     if let Some(anchored) = redact_before_known_anchor(raw, sep) {
-        return sanitize_relative_segments(&anchored, username, windows_style);
+        return allowlist_relative_segments(&anchored);
     }
 
     // Unknown layout outside `home_dir` with no recognized OS/Tile anchor:
-    // keep only a known Tile filename/folder leaf so suffixed account folders
-    // like `\\server\profiles\alice.V6` can never leak.
+    // keep only a strictly validated Tile leaf, never an arbitrary folder name.
     let leaf = raw
         .rsplit(['/', '\\'])
         .find(|segment| !segment.is_empty())
@@ -148,12 +147,51 @@ pub fn redact_path(path: &Path, home_dir: Option<&Path>, username: Option<&str>)
     }
 }
 
-fn is_known_tile_leaf(segment: &str) -> bool {
+fn is_ascii_digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_timestamp_and_optional_suffix(s: &str) -> bool {
+    match s.split_once('-') {
+        Some((ts, suffix)) => is_ascii_digits(ts) && is_ascii_digits(suffix),
+        None => is_ascii_digits(s),
+    }
+}
+
+/// Strictly validates filenames Tile generates (`config.json`, `tile.log`,
+/// `tile.<n>.log`, `config.corrupt-<ts>[-<n>].json`, and
+/// `config.v<ver>-backup-<ts>[-<n>].json`).
+fn is_valid_generated_filename(segment: &str) -> bool {
     let lower = segment.to_ascii_lowercase();
-    matches!(lower.as_str(), "config" | "logs" | "config.json")
-        || (lower.starts_with("config.corrupt-") && lower.ends_with(".json"))
-        || (lower.starts_with("config.v") && lower.contains("-backup-") && lower.ends_with(".json"))
-        || (lower.starts_with("tile") && lower.ends_with(".log"))
+    if matches!(lower.as_str(), "config.json" | "tile.log") {
+        return true;
+    }
+    if let Some(rotation) = lower
+        .strip_prefix("tile.")
+        .and_then(|rest| rest.strip_suffix(".log"))
+    {
+        return is_ascii_digits(rotation);
+    }
+    if let Some(ts_part) = lower
+        .strip_prefix("config.corrupt-")
+        .and_then(|rest| rest.strip_suffix(".json"))
+    {
+        return is_timestamp_and_optional_suffix(ts_part);
+    }
+    if let Some(body) = lower
+        .strip_prefix("config.v")
+        .and_then(|rest| rest.strip_suffix(".json"))
+    {
+        if let Some((version, ts_part)) = body.split_once("-backup-") {
+            return is_ascii_digits(version) && is_timestamp_and_optional_suffix(ts_part);
+        }
+    }
+    false
+}
+
+fn is_known_tile_leaf(segment: &str) -> bool {
+    matches!(segment.to_ascii_lowercase().as_str(), "config" | "logs")
+        || is_valid_generated_filename(segment)
 }
 
 fn is_windows_path(path: &str) -> bool {
@@ -239,10 +277,9 @@ fn find_anchor_offset(path: &str, anchors: &[&str]) -> Option<usize> {
     None
 }
 
-/// Fixed Tile/OS path components that must not be redacted even if the user's
-/// account name happens to collide with one of them.
-fn is_fixed_tile_component(segment: &str) -> bool {
-    const FIXED: &[&str] = &[
+/// Known OS/Tile directory components permitted verbatim in redacted paths.
+fn is_allowed_path_component(segment: &str) -> bool {
+    const ALLOWED_DIRS: &[&str] = &[
         "~",
         "<redacted>",
         "Tile",
@@ -261,39 +298,24 @@ fn is_fixed_tile_component(segment: &str) -> bool {
         ".local",
         "share",
     ];
-    FIXED
+    ALLOWED_DIRS
         .iter()
         .any(|known| known.eq_ignore_ascii_case(segment))
+        || is_valid_generated_filename(segment)
 }
 
-fn matches_username(segment: &str, username: Option<&str>, case_insensitive: bool) -> bool {
-    username.is_some_and(|user| {
-        !is_fixed_tile_component(segment)
-            && if case_insensitive {
-                segment.eq_ignore_ascii_case(user)
-            } else {
-                segment == user
-            }
-    })
-}
-
-fn sanitize_relative_segments(
-    path: &str,
-    username: Option<&str>,
-    case_insensitive: bool,
-) -> String {
-    let Some(user) = username else {
-        return path.to_owned();
-    };
+fn allowlist_relative_segments(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     let mut start = 0usize;
     for (idx, ch) in path.char_indices() {
         if ch == '/' || ch == '\\' {
             let segment = &path[start..idx];
-            if matches_username(segment, Some(user), case_insensitive) {
-                out.push_str("<user>");
-            } else {
-                out.push_str(segment);
+            if !segment.is_empty() {
+                if is_allowed_path_component(segment) {
+                    out.push_str(segment);
+                } else {
+                    out.push_str("<redacted>");
+                }
             }
             out.push(ch);
             start = idx + ch.len_utf8();
@@ -301,10 +323,10 @@ fn sanitize_relative_segments(
     }
     if start < path.len() {
         let segment = &path[start..];
-        if matches_username(segment, Some(user), case_insensitive) {
-            out.push_str("<user>");
-        } else {
+        if is_allowed_path_component(segment) {
             out.push_str(segment);
+        } else {
+            out.push_str("<redacted>");
         }
     }
     out
@@ -495,7 +517,6 @@ pub fn format_debug_info(snapshot: &DebugSnapshot) -> String {
         snapshot.config.launch_on_login
     );
     let home = snapshot.home_dir.as_deref();
-    let user = snapshot.username.as_deref();
     let _ = writeln!(
         out,
         "  recovery: {}",
@@ -503,7 +524,6 @@ pub fn format_debug_info(snapshot: &DebugSnapshot) -> String {
             snapshot.config_recovery.as_ref(),
             snapshot.saves_blocked,
             home,
-            user
         )
     );
     let _ = writeln!(
@@ -512,7 +532,7 @@ pub fn format_debug_info(snapshot: &DebugSnapshot) -> String {
         snapshot
             .config_dir
             .as_deref()
-            .map(|p| redact_path(p, home, user))
+            .map(|p| redact_path(p, home))
             .unwrap_or_else(|| "<memory only>".into())
     );
     let _ = writeln!(
@@ -521,7 +541,7 @@ pub fn format_debug_info(snapshot: &DebugSnapshot) -> String {
         snapshot
             .log_dir
             .as_deref()
-            .map(|p| redact_path(p, home, user))
+            .map(|p| redact_path(p, home))
             .unwrap_or_else(|| "<none>".into())
     );
 
@@ -612,11 +632,46 @@ fn hotkey_route_label(route: HotkeyRoute) -> &'static str {
     }
 }
 
+/// Allowlists known `Config` JSON field names and action IDs so arbitrary keys
+/// from a hand-edited or corrupted file can never leak into copied diagnostics.
+fn sanitize_reset_field(field: &str) -> &str {
+    const KNOWN_TOP_LEVEL: &[&str] = &[
+        "schemaVersion",
+        "placementModifiers",
+        "displayModifiers",
+        "keys",
+        "bindings",
+        "gap",
+        "launchOnLogin",
+        "subsequentExecutionMode",
+        "cycleSizes",
+        "orientationShown",
+        "animation",
+    ];
+    if KNOWN_TOP_LEVEL.contains(&field) {
+        return field;
+    }
+    if let Some(action) = field.strip_prefix("keys.") {
+        return if WindowAction::ALL.iter().any(|a| a.id() == action) {
+            field
+        } else {
+            "keys.<unknown>"
+        };
+    }
+    if let Some(action) = field.strip_prefix("bindings.") {
+        return if WindowAction::ALL.iter().any(|a| a.id() == action) {
+            field
+        } else {
+            "bindings.<unknown>"
+        };
+    }
+    "<unknown>"
+}
+
 fn format_recovery(
     recovery: Option<&ConfigRecovery>,
     saves_blocked: bool,
     home: Option<&Path>,
-    username: Option<&str>,
 ) -> String {
     let Some(recovery) = recovery else {
         return "none".into();
@@ -627,14 +682,19 @@ fn format_recovery(
         RecoveryKind::NewerVersion => "newer-version",
     };
     let backup = match recovery.backup_path.as_deref() {
-        Some(path) => redact_path(path, home, username),
+        Some(path) => redact_path(path, home),
         None if recovery.kind == RecoveryKind::NewerVersion => "deferred".into(),
         None => "none".into(),
     };
     let reset_fields = if recovery.reset_fields.is_empty() {
         "none".into()
     } else {
-        format!("[{}]", recovery.reset_fields.join(", "))
+        let sanitized: Vec<&str> = recovery
+            .reset_fields
+            .iter()
+            .map(|field| sanitize_reset_field(field))
+            .collect();
+        format!("[{}]", sanitized.join(", "))
     };
     match recovery.schema_version {
         Some(version) => format!(
@@ -713,14 +773,9 @@ fn format_num(v: f64) -> String {
     }
 }
 
-/// Resolves the current OS home directory and account name for path redaction.
-pub fn current_user_redaction_context() -> (Option<PathBuf>, Option<String>) {
-    let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
-    let username = std::env::var("USERNAME")
-        .or_else(|_| std::env::var("USER"))
-        .ok()
-        .filter(|name| !name.is_empty());
-    (home, username)
+/// Resolves the current OS home directory for path redaction.
+pub fn current_home_dir() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf())
 }
 
 #[cfg(test)]
@@ -760,7 +815,6 @@ mod tests {
             redact_path(
                 Path::new(r"\\?\C:\Users\Alice\AppData\Roaming\Tile\Tile\config"),
                 Some(Path::new(r"C:\Users\alice")),
-                Some("alice"),
             ),
             r"~\AppData\Roaming\Tile\Tile\config"
         );
@@ -770,7 +824,6 @@ mod tests {
             redact_path(
                 Path::new("/Users/Alice Smith/Library/Application Support/dev.Tile.Tile/logs"),
                 Some(Path::new("/Users/Alice Smith")),
-                Some("Alice Smith"),
             ),
             "~/Library/Application Support/dev.Tile.Tile/logs"
         );
@@ -780,7 +833,6 @@ mod tests {
             redact_path(
                 Path::new("/Users/alice/Library/Application Support/dev.Tile.Tile"),
                 Some(Path::new("/Users/al")),
-                Some("alice"),
             ),
             "<redacted>/Library/Application Support/dev.Tile.Tile"
         );
@@ -790,12 +842,11 @@ mod tests {
             redact_path(
                 Path::new(r"C:\Users\bob\AppData\Roaming\Tile\Tile\data\logs"),
                 None,
-                None,
             ),
             r"<redacted>\AppData\Roaming\Tile\Tile\data\logs"
         );
         assert_eq!(
-            redact_path(Path::new("/home/bob/.local/share/tile/logs"), None, None),
+            redact_path(Path::new("/home/bob/.local/share/tile/logs"), None),
             "<redacted>/.local/share/tile/logs"
         );
 
@@ -804,19 +855,22 @@ mod tests {
             redact_path(
                 Path::new(r"\\server\profiles\alice.V6\AppData\Roaming\Tile\Tile\config"),
                 Some(Path::new(r"C:\Users\alice")),
-                Some("alice"),
             ),
             r"<redacted>\AppData\Roaming\Tile\Tile\config"
         );
 
-        // Redirected profile outside C:\Users
+        // Account/custom components appearing AFTER an anchor or home prefix are
+        // still allowlist-redacted even without knowing any username.
+        assert_eq!(
+            redact_path(Path::new(r"\\corp\AppData\alice.V6\Tile\Tile\config"), None,),
+            r"<redacted>\AppData\<redacted>\Tile\Tile\config"
+        );
         assert_eq!(
             redact_path(
-                Path::new(r"D:\Profiles\charlie\AppData\Roaming\Tile\Tile\config"),
-                Some(Path::new(r"C:\Users\charlie")),
-                Some("charlie"),
+                Path::new(r"C:\Users\alice\custom\alice.V6\Tile\config"),
+                Some(Path::new(r"C:\Users\alice")),
             ),
-            r"<redacted>\AppData\Roaming\Tile\Tile\config"
+            r"~\<redacted>\<redacted>\Tile\config"
         );
 
         // Account named "tile" does not anchor early or mangle Tile's directories
@@ -824,29 +878,87 @@ mod tests {
             redact_path(
                 Path::new(r"C:\Users\tile\AppData\Roaming\Tile\Tile\config"),
                 None,
-                Some("tile"),
             ),
             r"<redacted>\AppData\Roaming\Tile\Tile\config"
         );
 
-        // Unknown path with no recognized anchor keeps only known Tile leaves,
-        // never a suffixed account folder such as `alice.V6`.
+        // Generated filenames are strictly validated; non-digit names are redacted
         assert_eq!(
             redact_path(
-                Path::new(r"\\corp\share\alice.V6\custom\config.corrupt-1.json"),
-                Some(Path::new(r"C:\Users\alice")),
-                Some("alice"),
+                Path::new(r"\\corp\share\alice.V6\custom\config.corrupt-1734000000-2.json"),
+                None,
             ),
-            r"<redacted>\config.corrupt-1.json"
+            r"<redacted>\config.corrupt-1734000000-2.json"
         );
         assert_eq!(
             redact_path(
-                Path::new(r"\\server\profiles\alice.V6"),
+                Path::new(
+                    r"C:\Users\alice\AppData\Roaming\Tile\Tile\config\config.v3-backup-1734000000.json"
+                ),
                 Some(Path::new(r"C:\Users\alice")),
-                Some("alice"),
+            ),
+            r"~\AppData\Roaming\Tile\Tile\config\config.v3-backup-1734000000.json"
+        );
+        assert_eq!(
+            redact_path(
+                Path::new(r"C:\Users\alice\AppData\Roaming\Tile\Tile\data\logs\tile.2.log"),
+                Some(Path::new(r"C:\Users\alice")),
+            ),
+            r"~\AppData\Roaming\Tile\Tile\data\logs\tile.2.log"
+        );
+        assert_eq!(
+            redact_path(
+                Path::new(r"\\corp\share\alice.V6\custom\config.corrupt-alice.json"),
+                None,
             ),
             "<redacted>"
         );
+        assert_eq!(
+            redact_path(
+                Path::new(
+                    r"C:\Users\alice\AppData\Roaming\Tile\Tile\config\config.corrupt-alice.json"
+                ),
+                Some(Path::new(r"C:\Users\alice")),
+            ),
+            r"~\AppData\Roaming\Tile\Tile\config\<redacted>"
+        );
+        assert_eq!(
+            redact_path(
+                Path::new(r"C:\Users\alice\AppData\Roaming\Tile\Tile\data\logs\tile-secret.log"),
+                Some(Path::new(r"C:\Users\alice")),
+            ),
+            r"~\AppData\Roaming\Tile\Tile\data\logs\<redacted>"
+        );
+        assert_eq!(
+            redact_path(Path::new(r"\\server\profiles\alice.V6"), None),
+            "<redacted>"
+        );
+    }
+
+    #[test]
+    fn recovery_reset_fields_allowlist_known_keys_and_redact_unknown_ones() {
+        let mut snap = sample_snapshot("windows");
+        snap.config_recovery = Some(ConfigRecovery {
+            kind: RecoveryKind::PartialReset,
+            reset_fields: vec![
+                "gap".into(),
+                "keys.left-half".into(),
+                "keys.alice@example.com".into(),
+                "bindings.display-left".into(),
+                "bindings.secret-action".into(),
+                "privateNote".into(),
+            ],
+            schema_version: None,
+            backup_path: None,
+        });
+
+        let text = format_debug_info(&snap);
+        assert!(text.contains(
+            "recovery: partial-reset (reset_fields=[gap, keys.left-half, keys.<unknown>, bindings.display-left, bindings.<unknown>, <unknown>], saves_blocked=false, backup=none)"
+        ));
+        assert!(!text.contains("alice@example.com"));
+        assert!(!text.contains("secret-action"));
+        assert!(!text.contains("privateNote"));
     }
 
     fn sample_snapshot(os: &'static str) -> DebugSnapshot {
@@ -964,7 +1076,6 @@ mod tests {
             } else {
                 r"C:\Users\secretuser"
             })),
-            username: Some("secretuser".into()),
             recent_actions: vec![
                 ActionTraceEntry {
                     timestamp: UNIX_EPOCH + Duration::new(1_797_003_239, 0),

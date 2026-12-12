@@ -1155,7 +1155,15 @@ impl TraceCollector {
     fn record_failed(&mut self, observations: &[StagedObservation], err: &PlatformError) {
         let outcome = outcome_for_error(err);
         for obs in observations {
-            self.push(obs.report.target, obs.report.composed, outcome);
+            // A missing display (`NoScreen`) was decided independently of the
+            // staged move and must not be misattributed to the move's error.
+            let entry_outcome = match (obs.report.outcome, obs.noop_reason) {
+                (ActionOutcome::NoOp, Some(NoOpReason::NoScreen)) => {
+                    ActionTraceOutcome::NoOp(NoOpReason::NoScreen)
+                }
+                _ => outcome,
+            };
+            self.push(obs.report.target, obs.report.composed, entry_outcome);
         }
     }
 }
@@ -4934,6 +4942,43 @@ mod tests {
         assert_eq!(trace.entries.len(), 1);
         assert_eq!(trace.entries[0].target, WindowAction::LeftHalf.into());
         assert_eq!(trace.entries[0].outcome, ActionTraceOutcome::Failed("os"));
+
+        // 5. Single display: coalesced LeftHalf -> DisplayRight (staged as
+        // NoOp(NoScreen)) where applying LeftHalf fails with PermissionDenied
+        // must preserve DisplayRight as NoOp(NoScreen).
+        let backend = TraceTestBackend::new(0.0);
+        *backend.set_error.lock().unwrap() =
+            Some(PlatformError::PermissionDenied("elevated".into()));
+        let mut engine = Engine::default();
+        let mut queue = VecDeque::from([ActionRequest::from(WindowAction::DisplayRight)]);
+        let mut trace = TraceCollector::default();
+        assert!(apply_coalesced_traced(
+            &backend,
+            &mut engine,
+            WindowAction::LeftHalf,
+            &mut || queue.pop_front(),
+            &mut |_| {},
+            &mut trace,
+        )
+        .is_err());
+        let summary: Vec<_> = trace
+            .entries
+            .iter()
+            .map(|e| (e.target, e.outcome))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    WindowAction::LeftHalf.into(),
+                    ActionTraceOutcome::PermissionDenied
+                ),
+                (
+                    WindowAction::DisplayRight.into(),
+                    ActionTraceOutcome::NoOp(NoOpReason::NoScreen)
+                ),
+            ]
+        );
     }
 
     #[test]

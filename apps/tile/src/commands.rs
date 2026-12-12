@@ -502,7 +502,7 @@ pub fn get_debug_info<R: Runtime>(
 ) -> String {
     let permission = crate::permission::refresh(&app, false).map_err(|err| err.to_string());
     let screens = state.screens().map_err(|err| err.to_string());
-    let (home_dir, username) = crate::diagnostics::current_user_redaction_context();
+    let home_dir = crate::diagnostics::current_home_dir();
     let launched_by_login_item = autostart::launched_by_login_item(std::env::args().skip(1));
     let snapshot = crate::diagnostics::DebugSnapshot {
         version: env!("CARGO_PKG_VERSION"),
@@ -526,7 +526,6 @@ pub fn get_debug_info<R: Runtime>(
         config_dir: state.config_dir().map(std::path::Path::to_path_buf),
         log_dir: crate::logging::active_log_dir().map(std::path::Path::to_path_buf),
         home_dir,
-        username,
         recent_actions: state.recent_actions(),
     };
     crate::diagnostics::format_debug_info(&snapshot)
