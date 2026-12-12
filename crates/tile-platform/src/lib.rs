@@ -6,6 +6,7 @@
 //! a matter of implementing these traits.
 
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 
 use tile_core::{
     ActionRequest, Hotkey, Modifiers, Rect, Screen, WindowAction, WindowId, WindowSnapshot,
@@ -234,9 +235,34 @@ pub trait HotkeyBackend: Send {
     /// Backends that never change status by themselves ignore it.
     fn set_status_listener(&mut self, _listener: HotkeyStatusListener) {}
 
+    /// Returns a lock-free reader for platform hook diagnostic counters, if
+    /// this backend maintains them (Windows low-level keyboard hook).
+    fn diagnostics_reader(&self) -> Option<HookDiagnosticsReader> {
+        None
+    }
+
     /// Releases every hotkey and stops any background thread.
     fn shutdown(&mut self);
 }
+
+/// Read-only snapshot of Windows low-level keyboard hook diagnostics.
+///
+/// Exposed through lock-free atomics so inspecting diagnostics never blocks
+/// the keyboard hook callback or its owner thread.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HookDiagnosticsSummary {
+    pub events: u64,
+    pub swallowed: u64,
+    pub tile_tagged: u64,
+    pub alt_tab_down: u64,
+    pub alt_tab_swallowed: u64,
+    pub max_handling_us: u64,
+    pub max_downstream_us: u64,
+    pub tracked_swallowed: u32,
+}
+
+/// Lock-free reader for live [`HookDiagnosticsSummary`] counters.
+pub type HookDiagnosticsReader = Arc<dyn Fn() -> HookDiagnosticsSummary + Send + Sync>;
 
 /// One requested global shortcut and the behavior its action requires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

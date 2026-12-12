@@ -34,18 +34,20 @@
 //! preemption instead of by queueing — see
 //! [`AppState::perform_action_preemptible`].
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use tile_core::{
-    ActionTarget, AnimationConfig, AnimationParams, Animator, Config, Engine, Modifiers, Plan,
-    Rect, Screen, ShortcutGroup, WindowAction, WindowId, WindowRollback, WindowSnapshot,
+    ActionTarget, AnimationConfig, AnimationParams, Animator, Config, Engine, Modifiers,
+    NoOpReason, Plan, Rect, Screen, ShortcutGroup, WindowAction, WindowId, WindowRollback,
+    WindowSnapshot,
 };
 use tile_platform::{
-    AnimationSession, HotkeyApplyReport, HotkeyBackend, HotkeyBinding, PermissionStatus,
-    PlatformError, WindowBackend,
+    AnimationSession, HookDiagnosticsReader, HookDiagnosticsSummary, HotkeyApplyReport,
+    HotkeyBackend, HotkeyBinding, PermissionStatus, PlatformError, WindowBackend,
 };
 
 use crate::animate::{self, Interruption, Pacer, SleepPacer};
@@ -55,11 +57,57 @@ use crate::permission::{GrantStep, PermissionTracker, Transition};
 use crate::ratelimit::RateLimiter;
 use crate::settings_error::SettingsError;
 
+/// Maximum number of sanitized action outcomes retained in memory for diagnostics.
+pub const ACTION_TRACE_CAPACITY: usize = 16;
+
 /// How long a `PermissionDenied` dialog is suppressed after being shown once.
 const PERMISSION_DIALOG_COOLDOWN: Duration = Duration::from_secs(20);
 
 /// How long a failed tray-menu action stays quiet after telling the user once.
 const MENU_NOTICE_COOLDOWN: Duration = Duration::from_secs(10);
+
+/// Recorded when the OS or target application clamped a moved window away from
+/// Tile's planned rectangle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClampInfo {
+    pub planned: Rect,
+    pub actual: Rect,
+}
+
+impl ClampInfo {
+    /// Returns `Some` when `actual` differs from `planned` by more than Tile's
+    /// applied tolerance (2 native units).
+    pub fn detect(planned: Rect, actual: Rect) -> Option<Self> {
+        if planned.approx_eq(&actual, 2.0) {
+            None
+        } else {
+            Some(Self { planned, actual })
+        }
+    }
+}
+
+/// Sanitized outcome of one action in the bounded diagnostics ring buffer.
+/// Never carries window titles, app content, or raw file paths.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ActionTraceOutcome {
+    Moved {
+        screen: Option<usize>,
+        clamped: Option<ClampInfo>,
+    },
+    NoOp(NoOpReason),
+    NoWindow,
+    PermissionDenied,
+    Failed(&'static str),
+}
+
+/// One sanitized entry in the bounded recent-actions ring buffer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActionTraceEntry {
+    pub timestamp: SystemTime,
+    pub target: ActionTarget,
+    pub composed: bool,
+    pub outcome: ActionTraceOutcome,
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HotkeyStatus {
@@ -98,10 +146,20 @@ pub struct AppState {
     /// on disk at startup and must be backed up before the first save
     /// overwrites it — even if the user dismissed the notice first.
     pending_newer_backup: Mutex<Option<u32>>,
+    /// Recovery metadata retained for diagnostics even after the user dismisses
+    /// the Settings banner, updated if a deferred newer-schema backup runs.
+    diagnostic_config_recovery: Mutex<Option<config_store::ConfigRecovery>>,
     /// Set when an unreadable or partially reset config could not be moved
     /// aside. Saving would overwrite the user's only copy, so nothing is
     /// written this session.
     saves_blocked: bool,
+    /// When this `AppState` was created, used for diagnostic uptime reporting.
+    started_at: Instant,
+    /// Lock-free reader for platform hook diagnostics (Windows only), stored
+    /// outside the `hotkeys` mutex so inspecting it never blocks.
+    hook_diagnostics: Option<HookDiagnosticsReader>,
+    /// Bounded ring buffer of recent sanitized action outcomes.
+    action_trace: Mutex<VecDeque<ActionTraceEntry>>,
     /// The config a restore-defaults replaced, until any other settings
     /// change makes undoing it unsafe.
     reset_undo: Mutex<Option<Config>>,
@@ -146,6 +204,7 @@ impl AppState {
         config_dir: Option<PathBuf>,
         orientation_pending: bool,
     ) -> Self {
+        let hook_diagnostics = hotkeys.diagnostics_reader();
         Self {
             backend: Mutex::new(backend),
             hotkeys: Mutex::new(hotkeys),
@@ -160,7 +219,11 @@ impl AppState {
             orientation_pending: AtomicBool::new(orientation_pending),
             config_recovery: Mutex::new(None),
             pending_newer_backup: Mutex::new(None),
+            diagnostic_config_recovery: Mutex::new(None),
             saves_blocked: false,
+            started_at: Instant::now(),
+            hook_diagnostics,
+            action_trace: Mutex::new(VecDeque::with_capacity(ACTION_TRACE_CAPACITY)),
             reset_undo: Mutex::new(None),
             settings: Mutex::new(()),
             revision: AtomicU64::new(0),
@@ -196,8 +259,56 @@ impl AppState {
             })
         });
         self.pending_newer_backup = Mutex::new(pending_newer);
+        self.diagnostic_config_recovery = Mutex::new(recovery.clone());
         self.config_recovery = Mutex::new(recovery);
         self
+    }
+
+    /// Startup config recovery metadata, retained even after the user dismisses
+    /// the Settings banner (and reflecting any deferred newer-schema backup).
+    pub fn initial_config_recovery(&self) -> Option<config_store::ConfigRecovery> {
+        lock(&self.diagnostic_config_recovery).clone()
+    }
+
+    /// Whether config writes are suppressed for this session because a corrupt
+    /// config could not be backed up.
+    pub fn saves_blocked(&self) -> bool {
+        self.saves_blocked
+    }
+
+    /// Elapsed time since this process initialized its state.
+    pub fn uptime(&self) -> Duration {
+        self.started_at.elapsed()
+    }
+
+    /// Snapshot of connected displays from the window backend.
+    pub fn screens(&self) -> tile_platform::Result<Vec<Screen>> {
+        lock(&self.backend).screens()
+    }
+
+    /// Non-blocking snapshot of platform hook diagnostic counters, when
+    /// supported by the active hotkey backend.
+    pub fn hook_diagnostics(&self) -> Option<HookDiagnosticsSummary> {
+        self.hook_diagnostics.as_ref().map(|read| read())
+    }
+
+    /// Sanitized recent action outcomes, oldest first, capped at
+    /// [`ACTION_TRACE_CAPACITY`].
+    pub fn recent_actions(&self) -> Vec<ActionTraceEntry> {
+        lock(&self.action_trace).iter().copied().collect()
+    }
+
+    fn push_action_traces(&self, entries: Vec<ActionTraceEntry>) {
+        if entries.is_empty() {
+            return;
+        }
+        let mut trace = lock(&self.action_trace);
+        for entry in entries {
+            if trace.len() >= ACTION_TRACE_CAPACITY {
+                trace.pop_front();
+            }
+            trace.push_back(entry);
+        }
     }
 
     /// The pending notice about an unreadable config, if it has not been
@@ -411,23 +522,36 @@ impl AppState {
         observe: &mut dyn FnMut(ActionReport),
     ) -> tile_platform::Result<ActionOutcome> {
         let request = request.into();
-        let backend = lock(&self.backend);
-        let mut engine = lock(&self.engine);
+        let mut trace = TraceCollector::default();
+        let result = {
+            let backend = lock(&self.backend);
+            let mut engine = lock(&self.engine);
 
-        let animation = engine.config.animation;
-        if !animation.enabled {
-            return apply_coalesced(backend.as_ref(), &mut engine, request, next, observe);
-        }
-
-        animated_pipeline(
-            backend.as_ref(),
-            &mut engine,
-            request,
-            animation,
-            &mut SleepPacer::new(),
-            next,
-            observe,
-        )
+            let animation = engine.config.animation;
+            if !animation.enabled {
+                apply_coalesced_traced(
+                    backend.as_ref(),
+                    &mut engine,
+                    request,
+                    next,
+                    observe,
+                    &mut trace,
+                )
+            } else {
+                animated_pipeline_traced(
+                    backend.as_ref(),
+                    &mut engine,
+                    request,
+                    animation,
+                    &mut SleepPacer::new(),
+                    next,
+                    observe,
+                    &mut trace,
+                )
+            }
+        };
+        self.push_action_traces(trace.entries);
+        result
     }
 
     /// Applies the currently bound hotkeys and records their last confirmed
@@ -527,7 +651,10 @@ impl AppState {
             match backup {
                 Some(path) => {
                     if let Some(notice) = recovery.as_mut() {
-                        notice.backup_path = Some(path);
+                        notice.backup_path = Some(path.clone());
+                    }
+                    if let Some(diag) = lock(&self.diagnostic_config_recovery).as_mut() {
+                        diag.backup_path = Some(path);
                     }
                 }
                 None => {
@@ -959,6 +1086,80 @@ fn apply_final(
     ))
 }
 
+fn outcome_for_error(err: &PlatformError) -> ActionTraceOutcome {
+    match err {
+        PlatformError::PermissionDenied(_) => ActionTraceOutcome::PermissionDenied,
+        PlatformError::NoFocusedWindow => ActionTraceOutcome::NoWindow,
+        PlatformError::Os { .. } => ActionTraceOutcome::Failed("os"),
+        PlatformError::Unsupported(_) => ActionTraceOutcome::Failed("unsupported"),
+        PlatformError::HotkeyRegistration { .. } | PlatformError::HotkeyStateUnknown(_) => {
+            ActionTraceOutcome::Failed("hotkey")
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct StagedObservation {
+    report: ActionReport,
+    noop_reason: Option<NoOpReason>,
+}
+
+#[derive(Default)]
+struct TraceCollector {
+    entries: Vec<ActionTraceEntry>,
+}
+
+impl TraceCollector {
+    fn push(&mut self, target: ActionTarget, composed: bool, outcome: ActionTraceOutcome) {
+        self.entries.push(ActionTraceEntry {
+            timestamp: SystemTime::now(),
+            target,
+            composed,
+            outcome,
+        });
+    }
+
+    fn record_staged(
+        &mut self,
+        observations: &[StagedObservation],
+        final_screen: Option<usize>,
+        clamped: Option<ClampInfo>,
+    ) {
+        let last_moved = observations
+            .iter()
+            .rposition(|obs| obs.report.outcome == ActionOutcome::Moved);
+        for (idx, obs) in observations.iter().enumerate() {
+            let outcome = match obs.report.outcome {
+                ActionOutcome::Moved => {
+                    if Some(idx) == last_moved {
+                        ActionTraceOutcome::Moved {
+                            screen: final_screen.or(obs.report.screen),
+                            clamped,
+                        }
+                    } else {
+                        ActionTraceOutcome::Moved {
+                            screen: obs.report.screen,
+                            clamped: None,
+                        }
+                    }
+                }
+                ActionOutcome::NoOp => ActionTraceOutcome::NoOp(
+                    obs.noop_reason.unwrap_or(NoOpReason::AlreadyInPosition),
+                ),
+                ActionOutcome::NoWindow => ActionTraceOutcome::NoWindow,
+            };
+            self.push(obs.report.target, obs.report.composed, outcome);
+        }
+    }
+
+    fn record_failed(&mut self, observations: &[StagedObservation], err: &PlatformError) {
+        let outcome = outcome_for_error(err);
+        for obs in observations {
+            self.push(obs.report.target, obs.report.composed, outcome);
+        }
+    }
+}
+
 struct StagedMove {
     id: WindowId,
     target_action: ActionTarget,
@@ -968,7 +1169,7 @@ struct StagedMove {
     recenter_in: Option<Rect>,
     screens: Vec<Screen>,
     rollback: WindowRollback,
-    observations: Vec<ActionReport>,
+    observations: Vec<StagedObservation>,
 }
 
 enum BurstEnd {
@@ -982,20 +1183,28 @@ enum BurstEnd {
 }
 
 fn emit_observations(
-    mut reports: Vec<ActionReport>,
+    mut observations: Vec<StagedObservation>,
     screens: &[Screen],
+    target: Rect,
     actual: Rect,
     observe: &mut dyn FnMut(ActionReport),
+    trace: &mut TraceCollector,
 ) {
-    if let Some(last_moved) = reports
+    let final_screen = screen_index(screens, actual);
+    if let Some(last_moved) = observations
         .iter_mut()
         .rev()
-        .find(|report| report.outcome == ActionOutcome::Moved)
+        .find(|obs| obs.report.outcome == ActionOutcome::Moved)
     {
-        last_moved.screen = screen_index(screens, actual);
+        last_moved.report.screen = final_screen;
     }
-    for report in reports {
-        observe(report);
+    trace.record_staged(
+        &observations,
+        final_screen,
+        ClampInfo::detect(target, actual),
+    );
+    for obs in observations {
+        observe(obs.report);
     }
 }
 
@@ -1004,6 +1213,7 @@ fn flush_staged_move(
     engine: &mut Engine,
     staged: StagedMove,
     observe: &mut dyn FnMut(ActionReport),
+    trace: &mut TraceCollector,
 ) -> tile_platform::Result<()> {
     let already_there =
         staged.recenter_in.is_none() && staged.physical_before.approx_eq(&staged.target, 1.0);
@@ -1014,6 +1224,7 @@ fn flush_staged_move(
             Ok(actual) => actual,
             Err(err) => {
                 engine.restore_window(staged.rollback);
+                trace.record_failed(&staged.observations, &err);
                 return Err(err);
             }
         }
@@ -1024,7 +1235,14 @@ fn flush_staged_move(
     };
     engine.commit(staged.target_action, &logical, staged.target, actual);
     log::debug!("performed {} on window {}", staged.target_action, staged.id);
-    emit_observations(staged.observations, &staged.screens, actual, observe);
+    emit_observations(
+        staged.observations,
+        &staged.screens,
+        staged.target,
+        actual,
+        observe,
+        trace,
+    );
     Ok(())
 }
 
@@ -1039,38 +1257,49 @@ fn drain_burst<F>(
     mut in_flight: Option<(WindowId, Rect)>,
     next: &mut dyn FnMut() -> Option<ActionRequest>,
     observe: &mut dyn FnMut(ActionReport),
+    trace: &mut TraceCollector,
     outcome: &mut ActionOutcome,
     mut flush_superseded: F,
 ) -> tile_platform::Result<BurstEnd>
 where
-    F: FnMut(&mut Engine, StagedMove, &mut dyn FnMut(ActionReport)) -> tile_platform::Result<()>,
+    F: FnMut(
+        &mut Engine,
+        StagedMove,
+        &mut dyn FnMut(ActionReport),
+        &mut TraceCollector,
+    ) -> tile_platform::Result<()>,
 {
     let mut pending = Some(first);
     let mut staged: Option<StagedMove> = None;
 
     while let Some(request) = pending.take() {
+        let raw_composed = request.composed || request.vertical_center.is_some();
         let focused = match backend.focused_window() {
             Ok(focused) => focused,
             Err(err) => {
                 if let Some(s) = staged.take() {
                     engine.restore_window(s.rollback);
+                    trace.record_failed(&s.observations, &err);
                 }
+                trace.push(request.target, raw_composed, outcome_for_error(&err));
                 return Err(err);
             }
         };
         let Some(mut window) = focused else {
             if let Some(s) = staged.take() {
-                flush_superseded(engine, s, observe)?;
+                flush_superseded(engine, s, observe, trace)?;
                 in_flight = None;
             }
             let resolved = engine.resolve_preview(request);
+            let composed = resolved.composed || resolved.vertical_center.is_some();
             log::debug!("ignoring {}: no movable focused window", resolved.target);
             if in_flight.is_none() && *outcome != ActionOutcome::Moved {
                 *outcome = ActionOutcome::NoWindow;
             }
+            trace.push(resolved.target, composed, ActionTraceOutcome::NoWindow);
             observe(ActionReport {
                 target: resolved.target,
-                composed: resolved.composed || resolved.vertical_center.is_some(),
+                composed,
                 outcome: ActionOutcome::NoWindow,
                 screen: None,
             });
@@ -1081,14 +1310,16 @@ where
             Err(err) => {
                 if let Some(s) = staged.take() {
                     engine.restore_window(s.rollback);
+                    trace.record_failed(&s.observations, &err);
                 }
+                trace.push(request.target, raw_composed, outcome_for_error(&err));
                 return Err(err);
             }
         };
 
         if staged.as_ref().is_some_and(|s| s.id != window.id) {
             let s = staged.take().expect("checked above");
-            flush_superseded(engine, s, observe)?;
+            flush_superseded(engine, s, observe, trace)?;
             in_flight = None;
         }
 
@@ -1112,16 +1343,19 @@ where
             } => {
                 *outcome = ActionOutcome::Moved;
                 let recenter_in = recenter_area(recenter, &screens, target);
-                let report = ActionReport {
-                    target: target_action,
-                    composed,
-                    outcome: ActionOutcome::Moved,
-                    screen: screen_index(&screens, target),
+                let obs = StagedObservation {
+                    report: ActionReport {
+                        target: target_action,
+                        composed,
+                        outcome: ActionOutcome::Moved,
+                        screen: screen_index(&screens, target),
+                    },
+                    noop_reason: None,
                 };
                 match staged.take() {
                     Some(mut s) => {
                         engine.commit(target_action, &window, target, target);
-                        s.observations.push(report);
+                        s.observations.push(obs);
                         staged = Some(StagedMove {
                             target_action,
                             target,
@@ -1141,7 +1375,7 @@ where
                             recenter_in,
                             screens,
                             rollback,
-                            observations: vec![report],
+                            observations: vec![obs],
                         });
                     }
                 }
@@ -1155,8 +1389,12 @@ where
                     screen: screen_index(&screens, window.frame),
                 };
                 if let Some(s) = staged.as_mut() {
-                    s.observations.push(report);
+                    s.observations.push(StagedObservation {
+                        report,
+                        noop_reason: Some(reason),
+                    });
                 } else {
+                    trace.push(target_action, composed, ActionTraceOutcome::NoOp(reason));
                     observe(report);
                 }
             }
@@ -1176,12 +1414,13 @@ where
 /// The unanimated pipeline: resolves queued same-window presses through the
 /// composer and engine in order, then executes only the final resulting move
 /// while preserving restore history and cycle progression.
-fn apply_coalesced(
+fn apply_coalesced_traced(
     backend: &dyn WindowBackend,
     engine: &mut Engine,
     request: impl Into<ActionRequest>,
     next: &mut dyn FnMut() -> Option<ActionRequest>,
     observe: &mut dyn FnMut(ActionReport),
+    trace: &mut TraceCollector,
 ) -> tile_platform::Result<ActionOutcome> {
     let mut outcome = ActionOutcome::NoOp;
     if let BurstEnd::Move(staged) = drain_burst(
@@ -1191,12 +1430,25 @@ fn apply_coalesced(
         None,
         next,
         observe,
+        trace,
         &mut outcome,
-        |engine, s, observe| flush_staged_move(backend, engine, s, observe),
+        |engine, s, observe, trace| flush_staged_move(backend, engine, s, observe, trace),
     )? {
-        flush_staged_move(backend, engine, *staged, observe)?;
+        flush_staged_move(backend, engine, *staged, observe, trace)?;
     }
     Ok(outcome)
+}
+
+#[cfg(test)]
+fn apply_coalesced(
+    backend: &dyn WindowBackend,
+    engine: &mut Engine,
+    request: impl Into<ActionRequest>,
+    next: &mut dyn FnMut() -> Option<ActionRequest>,
+    observe: &mut dyn FnMut(ActionReport),
+) -> tile_platform::Result<ActionOutcome> {
+    let mut trace = TraceCollector::default();
+    apply_coalesced_traced(backend, engine, request.into(), next, observe, &mut trace)
 }
 
 #[cfg(test)]
@@ -1217,6 +1469,12 @@ struct Flight {
     /// Destination display's work area when this flight should re-center a
     /// clamped centered column on landing.
     recenter_in: Option<Rect>,
+    /// Displays visible when this flight was planned, used to attribute its
+    /// landed frame to a display index for diagnostics.
+    screens: Vec<Screen>,
+    /// Observations deferred until this flight lands or is retargeted so
+    /// clamping is known before recording the trace entry.
+    pending_traces: Vec<StagedObservation>,
     animator: Animator,
     /// Pacing derived from the destination display's refresh rate.
     params: AnimationParams,
@@ -1226,12 +1484,14 @@ struct Flight {
 }
 
 impl Flight {
+    #[allow(clippy::too_many_arguments)]
     fn begin(
         backend: &dyn WindowBackend,
         id: WindowId,
         target_action: ActionTarget,
         start_fallback: Rect,
         recenter_in: Option<Rect>,
+        screens: Vec<Screen>,
         target: Rect,
         params: AnimationParams,
     ) -> tile_platform::Result<Self> {
@@ -1245,6 +1505,8 @@ impl Flight {
         Ok(Self {
             id,
             target: target_action,
+            screens,
+            pending_traces: Vec::new(),
             animator: Animator::new(start, target, params),
             params,
             recenter_in,
@@ -1272,7 +1534,8 @@ fn params_for_target(
 }
 
 /// The animated pipeline.
-fn animated_pipeline(
+#[allow(clippy::too_many_arguments)]
+fn animated_pipeline_traced(
     backend: &dyn WindowBackend,
     engine: &mut Engine,
     request: impl Into<ActionRequest>,
@@ -1280,6 +1543,7 @@ fn animated_pipeline(
     pacer: &mut dyn Pacer,
     next: &mut dyn FnMut() -> Option<ActionRequest>,
     observe: &mut dyn FnMut(ActionReport),
+    trace: &mut TraceCollector,
 ) -> tile_platform::Result<ActionOutcome> {
     let mut flight: Option<Flight> = None;
     let mut outcome = ActionOutcome::NoOp;
@@ -1291,19 +1555,43 @@ fn animated_pipeline(
         pacer,
         next,
         observe,
+        trace,
         &mut flight,
         &mut outcome,
     );
 
     if result.is_err() {
         if let Some(stranded) = flight.take() {
-            if let Err(err) = land(backend, engine, stranded) {
+            if let Err(err) = land(backend, engine, stranded, trace) {
                 log::debug!("could not land the in-flight window after a failure: {err}");
             }
         }
     }
 
     result.map(|()| outcome)
+}
+
+#[cfg(test)]
+fn animated_pipeline(
+    backend: &dyn WindowBackend,
+    engine: &mut Engine,
+    request: impl Into<ActionRequest>,
+    animation: AnimationConfig,
+    pacer: &mut dyn Pacer,
+    next: &mut dyn FnMut() -> Option<ActionRequest>,
+    observe: &mut dyn FnMut(ActionReport),
+) -> tile_platform::Result<ActionOutcome> {
+    let mut trace = TraceCollector::default();
+    animated_pipeline_traced(
+        backend,
+        engine,
+        request.into(),
+        animation,
+        pacer,
+        next,
+        observe,
+        &mut trace,
+    )
 }
 
 /// Flushes a superseded staged move synchronously in animated mode: reuses an
@@ -1315,6 +1603,7 @@ fn flush_staged_in_animated(
     flight: &mut Option<Flight>,
     staged: StagedMove,
     observe: &mut dyn FnMut(ActionReport),
+    trace: &mut TraceCollector,
 ) -> tile_platform::Result<()> {
     if let Some(previous) = flight.take() {
         if previous.id == staged.id {
@@ -1332,20 +1621,30 @@ fn flush_staged_in_animated(
                 Ok(actual) => actual,
                 Err(err) => {
                     engine.restore_window(staged.rollback);
+                    trace.record_failed(&landing.pending_traces, &err);
+                    trace.record_failed(&staged.observations, &err);
                     return Err(err);
                 }
             };
             landing.commit_final(engine, actual);
-            emit_observations(staged.observations, &staged.screens, actual, observe);
+            trace.record_staged(&landing.pending_traces, None, None);
+            emit_observations(
+                staged.observations,
+                &staged.screens,
+                staged.target,
+                actual,
+                observe,
+                trace,
+            );
             log::debug!("landed {} on window {}", landing.target, landing.id);
             return Ok(());
         }
-        if let Err(err) = land(backend, engine, previous) {
+        if let Err(err) = land(backend, engine, previous, trace) {
             engine.restore_window(staged.rollback);
             return Err(err);
         }
     }
-    flush_staged_move(backend, engine, staged, observe)
+    flush_staged_move(backend, engine, staged, observe, trace)
 }
 
 fn activate_staged(
@@ -1355,49 +1654,57 @@ fn activate_staged(
     staged: StagedMove,
     animation: AnimationConfig,
     observe: &mut dyn FnMut(ActionReport),
+    trace: &mut TraceCollector,
 ) -> tile_platform::Result<()> {
     if let Some(previous) = flight.take() {
         if previous.id == staged.id {
             *flight = Some(previous);
-        } else if let Err(err) = land(backend, engine, previous) {
+        } else if let Err(err) = land(backend, engine, previous, trace) {
             engine.restore_window(staged.rollback);
             return Err(err);
         }
     }
 
     let params = params_for_target(animation, &staged.screens, staged.target);
+    let reports: Vec<ActionReport> = staged.observations.iter().map(|obs| obs.report).collect();
     match flight.as_mut() {
         Some(in_flight) => {
+            trace.record_staged(&in_flight.pending_traces, None, None);
             in_flight.animator.retarget(staged.target);
             in_flight.params = params;
             in_flight.target = staged.target_action;
             in_flight.recenter_in = staged.recenter_in;
+            in_flight.screens = staged.screens;
+            in_flight.pending_traces = staged.observations;
         }
         None => {
             if staged.recenter_in.is_none() && staged.physical_before.approx_eq(&staged.target, 1.0)
             {
-                return flush_staged_move(backend, engine, staged, observe);
+                return flush_staged_move(backend, engine, staged, observe, trace);
             }
-            let started = match Flight::begin(
+            let mut started = match Flight::begin(
                 backend,
                 staged.id,
                 staged.target_action,
                 staged.physical_before,
                 staged.recenter_in,
+                staged.screens,
                 staged.target,
                 params,
             ) {
                 Ok(started) => started,
                 Err(err) => {
                     engine.restore_window(staged.rollback);
+                    trace.record_failed(&staged.observations, &err);
                     return Err(err);
                 }
             };
+            started.pending_traces = staged.observations;
             *flight = Some(started);
         }
     }
 
-    for report in staged.observations {
+    for report in reports {
         observe(report);
     }
     Ok(())
@@ -1412,6 +1719,7 @@ fn run_animated_pipeline(
     pacer: &mut dyn Pacer,
     next: &mut dyn FnMut() -> Option<ActionRequest>,
     observe: &mut dyn FnMut(ActionReport),
+    trace: &mut TraceCollector,
     flight: &mut Option<Flight>,
     outcome: &mut ActionOutcome,
 ) -> tile_platform::Result<()> {
@@ -1427,16 +1735,19 @@ fn run_animated_pipeline(
                 in_flight_info,
                 next,
                 observe,
+                trace,
                 outcome,
-                |engine, s, observe| flush_staged_in_animated(backend, engine, flight, s, observe),
+                |engine, s, observe, trace| {
+                    flush_staged_in_animated(backend, engine, flight, s, observe, trace)
+                },
             )? {
                 BurstEnd::Move(staged) => {
-                    activate_staged(backend, engine, flight, *staged, animation, observe)?;
+                    activate_staged(backend, engine, flight, *staged, animation, observe, trace)?;
                 }
                 BurstEnd::Settled => {}
                 BurstEnd::NoWindow => {
                     if let Some(previous) = flight.take() {
-                        land(backend, engine, previous)?;
+                        land(backend, engine, previous, trace)?;
                     }
                     return Ok(());
                 }
@@ -1465,7 +1776,13 @@ fn run_animated_pipeline(
                         landed.recenter_in,
                         actual,
                     );
+                    let target = landed.animator.target();
                     landed.commit_final(engine, actual);
+                    trace.record_staged(
+                        &landed.pending_traces,
+                        screen_index(&landed.screens, actual),
+                        ClampInfo::detect(target, actual),
+                    );
                     log::debug!("performed {} on window {}", landed.target, landed.id);
                 }
                 break;
@@ -1486,17 +1803,29 @@ fn land(
     backend: &dyn WindowBackend,
     engine: &mut Engine,
     mut flight: Flight,
+    trace: &mut TraceCollector,
 ) -> tile_platform::Result<()> {
     let target = flight.animator.target();
-    let actual = apply_final(
+    let actual = match apply_final(
         backend,
         flight.session.as_deref_mut(),
         flight.id,
         flight.recenter_in,
         target,
-    )?;
+    ) {
+        Ok(actual) => actual,
+        Err(err) => {
+            trace.record_failed(&flight.pending_traces, &err);
+            return Err(err);
+        }
+    };
 
     flight.commit_final(engine, actual);
+    trace.record_staged(
+        &flight.pending_traces,
+        screen_index(&flight.screens, actual),
+        ClampInfo::detect(target, actual),
+    );
     log::debug!("landed {} on window {}", flight.target, flight.id);
     Ok(())
 }
@@ -4223,5 +4552,412 @@ mod tests {
             Some(Rect::new(960.0, 0.0, 960.0, 1080.0)),
             "Window 1 must advance from landed Right ⅔ to Right ½"
         );
+    }
+
+    struct TraceTestBackend {
+        focused: Mutex<tile_platform::Result<Option<WindowSnapshot>>>,
+        screens: Vec<Screen>,
+        clamp_min_width: f64,
+        set_error: Mutex<Option<PlatformError>>,
+        always_deny_set: AtomicBool,
+    }
+
+    impl TraceTestBackend {
+        fn new(clamp_min_width: f64) -> Self {
+            Self {
+                focused: Mutex::new(Ok(Some(WindowSnapshot {
+                    id: 1,
+                    frame: Rect::new(100.0, 100.0, 600.0, 400.0),
+                }))),
+                screens: vec![Screen {
+                    id: "main".into(),
+                    frame: Rect::new(0.0, 0.0, 1920.0, 1080.0),
+                    work_area: Rect::new(0.0, 0.0, 1920.0, 1080.0),
+                    scale_factor: 1.0,
+                    is_primary: true,
+                    refresh_rate_hz: Some(60),
+                }],
+                clamp_min_width,
+                set_error: Mutex::new(None),
+                always_deny_set: AtomicBool::new(false),
+            }
+        }
+    }
+
+    impl WindowBackend for TraceTestBackend {
+        fn focused_window(&self) -> tile_platform::Result<Option<WindowSnapshot>> {
+            match &*self.focused.lock().unwrap() {
+                Ok(w) => Ok(w.clone()),
+                Err(PlatformError::PermissionDenied(m)) => {
+                    Err(PlatformError::PermissionDenied(m.clone()))
+                }
+                Err(_) => Err(PlatformError::os("focused", "test")),
+            }
+        }
+
+        fn screens(&self) -> tile_platform::Result<Vec<Screen>> {
+            Ok(self.screens.clone())
+        }
+
+        fn set_window_frame(&self, id: WindowId, target: Rect) -> tile_platform::Result<Rect> {
+            if self.always_deny_set.load(Ordering::Relaxed) {
+                return Err(PlatformError::PermissionDenied("revoked mid-flight".into()));
+            }
+            if let Some(err) = self.set_error.lock().unwrap().take() {
+                return Err(err);
+            }
+            let actual = Rect::new(
+                target.x,
+                target.y,
+                target.width.max(self.clamp_min_width),
+                target.height,
+            );
+            *self.focused.lock().unwrap() = Ok(Some(WindowSnapshot { id, frame: actual }));
+            Ok(actual)
+        }
+
+        fn permission_status(&self, _prompt: bool) -> tile_platform::Result<PermissionStatus> {
+            Ok(PermissionStatus::NotRequired)
+        }
+    }
+
+    #[test]
+    fn action_ring_buffer_records_outcomes_clamping_and_caps_at_sixteen() {
+        let mut config = Config::default();
+        config.animation.enabled = false;
+        config.subsequent_execution_mode = tile_core::SubsequentExecutionMode::DoNothing;
+        let backend = TraceTestBackend::new(1400.0);
+        let state = AppState::new(
+            Box::new(backend),
+            Box::new(SequencedHotkeyBackend {
+                results: VecDeque::new(),
+            }),
+            config,
+            BuildKind::Development,
+            None,
+            false,
+        );
+
+        // 1. Restore with no history -> NoOp(NoHistory)
+        state.perform_action(WindowAction::Restore).unwrap();
+        // 2. LeftHalf (plans 960 wide, clamped to 1400) -> Moved with ClampInfo
+        state.perform_action(WindowAction::LeftHalf).unwrap();
+        // 3. Maximize (plans 1920 wide, unclamped) -> Moved without clamping
+        state.perform_action(WindowAction::Maximize).unwrap();
+        // 4. Maximize again -> NoOp(AlreadyInPosition)
+        state.perform_action(WindowAction::Maximize).unwrap();
+
+        let entries = state.recent_actions();
+        assert_eq!(entries.len(), 4);
+        assert_eq!(entries[0].target, WindowAction::Restore.into());
+        assert_eq!(
+            entries[0].outcome,
+            ActionTraceOutcome::NoOp(NoOpReason::NoHistory)
+        );
+        assert_eq!(entries[1].target, WindowAction::LeftHalf.into());
+        match entries[1].outcome {
+            ActionTraceOutcome::Moved {
+                screen: Some(0),
+                clamped: Some(clamp),
+            } => {
+                assert_eq!(clamp.planned.width, 960.0);
+                assert_eq!(clamp.actual.width, 1400.0);
+            }
+            other => panic!("expected clamped moved entry, got {other:?}"),
+        }
+        assert_eq!(
+            entries[2].outcome,
+            ActionTraceOutcome::Moved {
+                screen: Some(0),
+                clamped: None,
+            }
+        );
+        assert_eq!(
+            entries[3].outcome,
+            ActionTraceOutcome::NoOp(NoOpReason::AlreadyInPosition)
+        );
+
+        // Fill past capacity (16) and confirm oldest entries are evicted.
+        for _ in 0..20 {
+            state.perform_action(WindowAction::Maximize).unwrap();
+        }
+        let capped = state.recent_actions();
+        assert_eq!(capped.len(), ACTION_TRACE_CAPACITY);
+        assert!(capped
+            .iter()
+            .all(|entry| entry.target == WindowAction::Maximize.into()));
+    }
+
+    #[test]
+    fn action_ring_buffer_records_no_window_permission_denied_and_animated_clamp() {
+        // NoWindow + PermissionDenied
+        let backend = TraceTestBackend::new(0.0);
+        *backend.focused.lock().unwrap() = Ok(None);
+        let mut config = Config::default();
+        config.animation.enabled = false;
+        let state = AppState::new(
+            Box::new(backend),
+            Box::new(SequencedHotkeyBackend {
+                results: VecDeque::new(),
+            }),
+            config.clone(),
+            BuildKind::Development,
+            None,
+            false,
+        );
+        state.perform_action(WindowAction::LeftHalf).unwrap();
+
+        let denied_backend = TraceTestBackend::new(0.0);
+        *denied_backend.focused.lock().unwrap() =
+            Err(PlatformError::PermissionDenied("ax denied".into()));
+        let denied_state = AppState::new(
+            Box::new(denied_backend),
+            Box::new(SequencedHotkeyBackend {
+                results: VecDeque::new(),
+            }),
+            config,
+            BuildKind::Development,
+            None,
+            false,
+        );
+        assert!(denied_state
+            .perform_action(WindowAction::RightHalf)
+            .is_err());
+
+        assert_eq!(state.recent_actions().len(), 1);
+        assert_eq!(
+            state.recent_actions()[0].outcome,
+            ActionTraceOutcome::NoWindow
+        );
+        assert_eq!(denied_state.recent_actions().len(), 1);
+        assert_eq!(
+            denied_state.recent_actions()[0].target,
+            WindowAction::RightHalf.into()
+        );
+        assert_eq!(
+            denied_state.recent_actions()[0].outcome,
+            ActionTraceOutcome::PermissionDenied
+        );
+
+        // Animated clamping recorded on settle via animated_pipeline_traced.
+        // With default CycleSizes ([2/3, 1/2, 1/3]), LeftHalf plans 2/3 (1280)
+        // and the backend clamps it to 1400.
+        let clamping_backend = TraceTestBackend::new(1400.0);
+        let mut engine = engine_with_animation();
+        let req = ActionRequest::from(WindowAction::LeftHalf);
+        let mut trace = TraceCollector::default();
+        animated_pipeline_traced(
+            &clamping_backend,
+            &mut engine,
+            req,
+            animation_config(),
+            &mut FixedPacer,
+            &mut || None,
+            &mut |_| {},
+            &mut trace,
+        )
+        .unwrap();
+        assert_eq!(trace.entries.len(), 1);
+        assert!(matches!(
+            trace.entries[0].outcome,
+            ActionTraceOutcome::Moved {
+                screen: Some(0),
+                clamped: Some(ClampInfo { planned, actual }),
+            } if planned.width == 1280.0 && actual.width == 1400.0
+        ));
+    }
+
+    #[test]
+    fn failed_coalesced_burst_and_mid_flight_errors_attribute_every_action_accurately() {
+        // 1. Coalesced Left -> Right burst whose final apply fails with PermissionDenied
+        // must record BOTH consumed actions as PermissionDenied.
+        let backend = TraceTestBackend::new(0.0);
+        *backend.set_error.lock().unwrap() =
+            Some(PlatformError::PermissionDenied("elevated".into()));
+        let mut engine = Engine::default();
+        let mut queue = VecDeque::from([ActionRequest::from(WindowAction::RightHalf)]);
+        let mut trace = TraceCollector::default();
+        assert!(apply_coalesced_traced(
+            &backend,
+            &mut engine,
+            WindowAction::LeftHalf,
+            &mut || queue.pop_front(),
+            &mut |_| {},
+            &mut trace,
+        )
+        .is_err());
+        let summary: Vec<_> = trace
+            .entries
+            .iter()
+            .map(|e| (e.target, e.outcome))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    WindowAction::LeftHalf.into(),
+                    ActionTraceOutcome::PermissionDenied
+                ),
+                (
+                    WindowAction::RightHalf.into(),
+                    ActionTraceOutcome::PermissionDenied
+                ),
+            ]
+        );
+
+        // 2. Existing Left flight + mid-flight Right whose focused_window fails,
+        // while cleanup landing of Left succeeds: both Right's error and Left's
+        // successful landing are recorded.
+        let backend = FakeBackend::new();
+        let mut engine = engine_with_animation();
+        let mut frame = 0usize;
+        // Call 1 starts LeftHalf; call 2 fails mid-flight RightHalf query.
+        *backend.fail_focused_on_call.borrow_mut() = Some(2);
+        let mut trace = TraceCollector::default();
+        assert!(animated_pipeline_traced(
+            &backend,
+            &mut engine,
+            WindowAction::LeftHalf,
+            animation_config(),
+            &mut FixedPacer,
+            &mut || {
+                frame += 1;
+                if frame == 2 {
+                    Some(ActionRequest::from(WindowAction::RightHalf))
+                } else {
+                    None
+                }
+            },
+            &mut |_| {},
+            &mut trace,
+        )
+        .is_err());
+        let summary: Vec<_> = trace
+            .entries
+            .iter()
+            .map(|e| (e.target, e.outcome))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    WindowAction::RightHalf.into(),
+                    ActionTraceOutcome::PermissionDenied
+                ),
+                (
+                    WindowAction::LeftHalf.into(),
+                    ActionTraceOutcome::Moved {
+                        screen: Some(0),
+                        clamped: None,
+                    }
+                ),
+            ]
+        );
+
+        // 3. Single display: Left starts animating, DisplayRight arrives mid-flight
+        // (records NoOp(NoScreen)), then Left fails during pump + cleanup land
+        // with PermissionDenied. DisplayRight must NOT be double-recorded, and
+        // Left receives the PermissionDenied entry.
+        let backend = TraceTestBackend::new(0.0);
+        let mut engine = engine_with_animation();
+        let mut frame = 0usize;
+        let mut trace = TraceCollector::default();
+        assert!(animated_pipeline_traced(
+            &backend,
+            &mut engine,
+            WindowAction::LeftHalf,
+            animation_config(),
+            &mut FixedPacer,
+            &mut || {
+                frame += 1;
+                if frame == 2 {
+                    Some(ActionRequest::from(WindowAction::DisplayRight))
+                } else if frame == 3 {
+                    backend.always_deny_set.store(true, Ordering::Relaxed);
+                    None
+                } else {
+                    None
+                }
+            },
+            &mut |_| {},
+            &mut trace,
+        )
+        .is_err());
+        let summary: Vec<_> = trace
+            .entries
+            .iter()
+            .map(|e| (e.target, e.outcome))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    WindowAction::DisplayRight.into(),
+                    ActionTraceOutcome::NoOp(NoOpReason::NoScreen)
+                ),
+                (
+                    WindowAction::LeftHalf.into(),
+                    ActionTraceOutcome::PermissionDenied
+                ),
+            ]
+        );
+
+        // 4. Window 1 animating Left; focus switches to Window 2 with Maximize,
+        // and landing Window 1 fails: failure is attributed to Left, not Maximize.
+        let backend = FakeBackend::new();
+        let mut engine = engine_with_animation();
+        let mut frame = 0usize;
+        let focused_id = &backend.focused_id;
+        let fail_set = &backend.fail_set_frame_on_call;
+        let set_calls = &backend.set_frame_calls;
+        let mut trace = TraceCollector::default();
+        assert!(animated_pipeline_traced(
+            &backend,
+            &mut engine,
+            WindowAction::LeftHalf,
+            animation_config(),
+            &mut FixedPacer,
+            &mut || {
+                frame += 1;
+                if frame == 2 {
+                    *focused_id.borrow_mut() = 2;
+                    *fail_set.borrow_mut() = Some(*set_calls.borrow() + 1);
+                    Some(ActionRequest::from(WindowAction::Maximize))
+                } else {
+                    None
+                }
+            },
+            &mut |_| {},
+            &mut trace,
+        )
+        .is_err());
+        assert_eq!(trace.entries.len(), 1);
+        assert_eq!(trace.entries[0].target, WindowAction::LeftHalf.into());
+        assert_eq!(trace.entries[0].outcome, ActionTraceOutcome::Failed("os"));
+    }
+
+    #[test]
+    fn initial_config_recovery_survives_banner_dismissal() {
+        let recovery = config_store::ConfigRecovery {
+            kind: config_store::RecoveryKind::PartialReset,
+            reset_fields: vec!["gap".into()],
+            schema_version: None,
+            backup_path: Some(PathBuf::from("/tmp/config.corrupt.json")),
+        };
+        let state = AppState::new(
+            Box::new(InertWindowBackend),
+            Box::new(SequencedHotkeyBackend {
+                results: VecDeque::new(),
+            }),
+            Config::default(),
+            BuildKind::Development,
+            None,
+            false,
+        )
+        .with_config_recovery(Some(recovery.clone()));
+
+        state.dismiss_config_recovery();
+        assert_eq!(state.config_recovery(), None);
+        assert_eq!(state.initial_config_recovery(), Some(recovery));
     }
 }

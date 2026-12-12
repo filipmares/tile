@@ -56,10 +56,10 @@ const ID_PERMISSION: &str = "permission";
 /// Menu item id for the disabled development-build header. It is never
 /// clickable, so it deliberately matches nothing in the event handler.
 const ID_DEV_HEADER: &str = "development-header";
-/// Menu item id for the disabled warning shown while shortcuts are degraded.
-/// Like the header, it is never clickable.
+/// Menu item id for the actionable warning shown while shortcuts are degraded.
+/// Clicking it opens Settings so the user can inspect affected shortcuts.
 const ID_HOTKEY_WARNING: &str = "hotkey-warning";
-const HOTKEY_WARNING_LABEL: &str = "Some shortcuts aren't working right now";
+const HOTKEY_WARNING_LABEL: &str = "Some shortcuts aren't working…";
 /// Prefix for menu item ids that perform a window action.
 const ACTION_ID_PREFIX: &str = "action:";
 
@@ -279,16 +279,12 @@ fn build_menu<R: Runtime>(
         )),
         None => None,
     };
-    // Disabled, so it explains rather than offers: Tile is already retrying.
+    // Actionable: clicking opens Settings so the user can see which shortcuts
+    // are affected while Tile keeps retrying in the background.
     let hotkey_warning = if snapshot.degraded {
+        let (label, enabled) = hotkey_warning_menu_state();
         Some((
-            MenuItem::with_id(
-                app,
-                ID_HOTKEY_WARNING,
-                HOTKEY_WARNING_LABEL,
-                false,
-                None::<&str>,
-            )?,
+            MenuItem::with_id(app, ID_HOTKEY_WARNING, label, enabled, None::<&str>)?,
             PredefinedMenuItem::separator(app)?,
         ))
     } else {
@@ -657,6 +653,14 @@ fn rebuild<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+fn hotkey_warning_menu_state() -> (&'static str, bool) {
+    (HOTKEY_WARNING_LABEL, true)
+}
+
+fn opens_settings_menu_id(id: &str) -> bool {
+    matches!(id, ID_SETTINGS | ID_PERMISSION | ID_HOTKEY_WARNING)
+}
+
 fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str, kind: BuildKind) {
     match id {
         ID_ABOUT => {
@@ -664,8 +668,8 @@ fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str, kind: BuildKind) 
                 log::error!("failed to open about window: {err}");
             }
         }
-        // Settings hosts the permission panel with every recovery step.
-        ID_SETTINGS | ID_PERMISSION => {
+        // Settings hosts the permission panel and per-shortcut status details.
+        id if opens_settings_menu_id(id) => {
             if let Err(err) = window::open_settings(app, kind) {
                 log::error!("failed to open settings window: {err}");
             }
@@ -825,6 +829,17 @@ mod tests {
             "Tile — some shortcuts aren't working"
         );
         assert_eq!(with_hotkey_note("Tile".into(), false), "Tile");
+    }
+
+    #[test]
+    fn hotkey_warning_menu_item_is_clickable_and_routes_to_settings() {
+        let (label, enabled) = hotkey_warning_menu_state();
+        assert_eq!(label, "Some shortcuts aren't working…");
+        assert!(enabled, "hotkey warning item must be clickable");
+        assert!(opens_settings_menu_id(ID_HOTKEY_WARNING));
+        assert!(opens_settings_menu_id(ID_SETTINGS));
+        assert!(opens_settings_menu_id(ID_PERMISSION));
+        assert!(!opens_settings_menu_id(ID_ABOUT));
     }
 
     #[test]

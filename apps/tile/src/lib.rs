@@ -9,6 +9,7 @@ mod autostart;
 mod build_kind;
 mod commands;
 mod config_store;
+mod diagnostics;
 mod dto;
 mod feedback;
 mod logging;
@@ -63,6 +64,8 @@ pub fn run() {
             commands::get_config_recovery,
             commands::dismiss_config_recovery,
             commands::reveal_config_backup,
+            commands::open_log_folder,
+            commands::get_debug_info,
             commands::set_group_modifiers,
             commands::set_gaps,
             commands::set_cycling,

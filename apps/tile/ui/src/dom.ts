@@ -13,6 +13,8 @@ export const dom = {
   about: el<HTMLElement>("#about"),
   aboutVersion: el<HTMLParagraphElement>("#about-version"),
   aboutCheckUpdate: el<HTMLButtonElement>("#about-check-update"),
+  aboutCopyDebug: el<HTMLButtonElement>("#about-copy-debug"),
+  aboutOpenLogs: el<HTMLButtonElement>("#about-open-logs"),
   aboutUpdateStatus: el<HTMLParagraphElement>("#about-update-status"),
   github: el<HTMLButtonElement>("#github"),
   shortcutGroups: el<HTMLDivElement>("#shortcut-groups"),
