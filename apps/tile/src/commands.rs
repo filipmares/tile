@@ -124,9 +124,32 @@ pub fn dismiss_config_recovery(state: State<'_, Shared>) {
     state.dismiss_config_recovery();
 }
 
-/// Shows the kept copy of an unreadable config in the file manager, or the
-/// settings folder when it could not be kept. The path comes from app state,
-/// never from the UI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RevealTarget {
+    RevealFile(std::path::PathBuf),
+    OpenDir(std::path::PathBuf),
+}
+
+fn recovery_reveal_target(
+    recovery: Option<&crate::config_store::ConfigRecovery>,
+    config_dir: Option<&std::path::Path>,
+) -> Option<RevealTarget> {
+    if let Some(path) = recovery.and_then(|r| r.backup_path.clone()) {
+        return Some(RevealTarget::RevealFile(path));
+    }
+    let dir = config_dir?;
+    if recovery.is_some_and(|r| r.kind == crate::config_store::RecoveryKind::NewerVersion) {
+        let config_path = crate::config_store::config_file_path(dir);
+        if config_path.exists() {
+            return Some(RevealTarget::RevealFile(config_path));
+        }
+    }
+    Some(RevealTarget::OpenDir(dir.to_path_buf()))
+}
+
+/// Shows the kept backup in the file manager, reveals the untouched newer-schema
+/// `config.json` when no backup has been created yet, or opens the settings
+/// folder as a fallback. The path comes from app state, never from the UI.
 #[tauri::command]
 pub fn reveal_config_backup<R: Runtime>(
     app: AppHandle<R>,
@@ -134,15 +157,13 @@ pub fn reveal_config_backup<R: Runtime>(
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
 
-    let backup = state
-        .config_recovery()
-        .and_then(|recovery| recovery.backup_path);
-    let result = match (backup, state.config_dir()) {
-        (Some(path), _) => app.opener().reveal_item_in_dir(path),
-        (None, Some(dir)) => app
+    let recovery = state.config_recovery();
+    let result = match recovery_reveal_target(recovery.as_ref(), state.config_dir()) {
+        Some(RevealTarget::RevealFile(path)) => app.opener().reveal_item_in_dir(path),
+        Some(RevealTarget::OpenDir(dir)) => app
             .opener()
             .open_path(dir.display().to_string(), None::<&str>),
-        (None, None) => return Err("Tile has no settings folder on this machine.".into()),
+        None => return Err("Tile has no settings folder on this machine.".into()),
     };
     result.map_err(|err| err.to_string())
 }
@@ -489,4 +510,71 @@ pub async fn install_update<R: Runtime>(
         .install(&app, relaunch_after_install)
         .await
         .map(UpdateStatusDto::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config_store::{config_file_path, ConfigRecovery, RecoveryKind};
+
+    #[test]
+    fn recovery_reveal_target_prefers_backup_then_untouched_newer_config_then_dir() {
+        let dir = std::env::temp_dir().join(format!(
+            "tile-reveal-target-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = config_file_path(&dir);
+        let backup_path = dir.join("config.v3-backup-42.json");
+
+        // Kept backup always wins.
+        let with_backup = ConfigRecovery {
+            kind: RecoveryKind::NewerVersion,
+            reset_fields: vec![],
+            schema_version: Some(3),
+            backup_path: Some(backup_path.clone()),
+        };
+        assert_eq!(
+            recovery_reveal_target(Some(&with_backup), Some(&dir)),
+            Some(RevealTarget::RevealFile(backup_path))
+        );
+
+        // Untouched newer-version file reveals config.json when present...
+        let untouched_newer = ConfigRecovery {
+            kind: RecoveryKind::NewerVersion,
+            reset_fields: vec![],
+            schema_version: Some(3),
+            backup_path: None,
+        };
+        std::fs::write(&config_path, b"{}").unwrap();
+        assert_eq!(
+            recovery_reveal_target(Some(&untouched_newer), Some(&dir)),
+            Some(RevealTarget::RevealFile(config_path.clone()))
+        );
+
+        // ...and falls back to the config dir if config.json was removed.
+        std::fs::remove_file(&config_path).unwrap();
+        assert_eq!(
+            recovery_reveal_target(Some(&untouched_newer), Some(&dir)),
+            Some(RevealTarget::OpenDir(dir.clone()))
+        );
+
+        // Backup-failed corrupt config opens the directory.
+        let corrupt_no_backup = ConfigRecovery {
+            kind: RecoveryKind::Corrupt,
+            reset_fields: vec![],
+            schema_version: None,
+            backup_path: None,
+        };
+        assert_eq!(
+            recovery_reveal_target(Some(&corrupt_no_backup), Some(&dir)),
+            Some(RevealTarget::OpenDir(dir.clone()))
+        );
+
+        // Without a config dir or backup, there is nothing to reveal.
+        assert_eq!(recovery_reveal_target(Some(&untouched_newer), None), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

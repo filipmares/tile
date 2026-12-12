@@ -2,11 +2,15 @@
 //!
 //! The store never panics: a missing or corrupt file falls back to
 //! [`Config::default`] so the tray app always starts. Fields are read one at a
-//! time, so a single bad value resets only itself. A file that could not be
-//! loaded as-is is moved aside first (keeping the newest [`MAX_BACKUPS`]), so
-//! recovering never costs the user their only copy. Saves are atomic — the JSON is written to a uniquely named sibling
-//! temp file, flushed to disk, and then renamed over the real file, so a crash
-//! mid-write cannot leave an unparseable config behind.
+//! time, so a single bad value resets only itself. An unreadable or partially
+//! reset file is moved aside first (keeping the newest [`MAX_BACKUPS`] backups
+//! across all backup kinds), so recovering never costs the user their only
+//! copy. A file written by a newer Tile schema is left untouched on disk until
+//! the user commits a settings change, at which point it is backed up to
+//! `config.v<N>-backup-<timestamp>.json` before saving. Saves are atomic — the
+//! JSON is written to a uniquely named sibling temp file, flushed to disk, and
+//! then renamed over the real file, so a crash mid-write cannot leave an
+//! unparseable config behind.
 
 use std::fs;
 use std::io::{self, Write};
@@ -54,7 +58,7 @@ pub enum ConfigOrigin {
     Corrupt,
 }
 
-/// Why a config file had to be moved aside on load.
+/// Why a config file could not be loaded as-is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecoveryKind {
     /// The file could not be read or parsed at all; Tile started from
@@ -64,28 +68,39 @@ pub enum RecoveryKind {
     /// their defaults.
     PartialReset,
     /// The file was written by a newer Tile. What this build understands was
-    /// loaded; the rest would be lost on the next save, so the original is
-    /// kept.
+    /// loaded into memory, and the file on disk is left untouched until a
+    /// settings change is committed here.
     NewerVersion,
 }
 
 /// What happened to a config file that could not be fully read.
 ///
-/// The next save would replace the user's only copy, so the old file is moved
-/// aside first and the user is told once where it went.
+/// For [`RecoveryKind::Corrupt`] and [`RecoveryKind::PartialReset`], the old
+/// file is moved aside immediately and `backup_path` is `None` only when that
+/// backup failed (blocking saves for the session). For
+/// [`RecoveryKind::NewerVersion`], the file stays untouched on disk until the
+/// first settings save creates a versioned backup, so `backup_path` starts as
+/// `None` and is populated once that deferred backup runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigRecovery {
     pub kind: RecoveryKind,
-    /// Whether any field was reset to its default. Always true for
-    /// [`RecoveryKind::Corrupt`] and [`RecoveryKind::PartialReset`]; a
-    /// [`RecoveryKind::NewerVersion`] file may also have unreadable fields.
-    pub some_fields_reset: bool,
-    /// Where the original file was moved. `None` when it could not be moved
-    /// aside, in which case nothing may be saved over it this session.
+    /// Exact JSON field paths that could not be read and fell back to defaults
+    /// (or were cleared, for unreadable shortcuts). Empty for
+    /// [`RecoveryKind::Corrupt`] (where the whole file was unreadable) and for
+    /// a [`RecoveryKind::NewerVersion`] file whose known fields all parsed.
+    pub reset_fields: Vec<String>,
+    /// The file's declared `schemaVersion` when `kind` is
+    /// [`RecoveryKind::NewerVersion`].
+    pub schema_version: Option<u32>,
+    /// Where the original file was kept, or `None` when it has not been backed
+    /// up yet (`NewerVersion` untouched on disk) or could not be moved aside
+    /// (`Corrupt` / `PartialReset`, in which case nothing may be saved over it
+    /// this session).
     pub backup_path: Option<PathBuf>,
 }
 
-/// How many `config.corrupt-*` backups are kept; older ones are deleted.
+/// How many config backups (`config.corrupt-*` and `config.v<N>-backup-*`) are
+/// kept in total; older ones are deleted.
 pub const MAX_BACKUPS: usize = 5;
 
 /// A loaded [`Config`] and the [`ConfigOrigin`] it came from.
@@ -93,7 +108,7 @@ pub const MAX_BACKUPS: usize = 5;
 pub struct LoadedConfig {
     pub config: Config,
     pub origin: ConfigOrigin,
-    /// Set when an existing file could not be loaded as-is and was backed up.
+    /// Set when an existing file could not be loaded as-is.
     pub recovery: Option<ConfigRecovery>,
 }
 
@@ -108,13 +123,14 @@ impl LoadedConfig {
 /// [`Config::default`].
 ///
 /// Fields are read one at a time, so a wrong-typed value resets only itself.
-/// A file that cannot be read at all, has fields that had to be reset, or
-/// comes from a newer schema version is moved aside to
-/// `config.corrupt-<unix-seconds>.json` before this returns, so no later save
-/// can overwrite it. See [`ConfigRecovery`].
+/// A file that cannot be read at all or has fields that had to be reset is
+/// moved aside to `config.corrupt-<unix-seconds>.json` before this returns,
+/// and replaced with the recovered config. A file from a newer schema version
+/// is left untouched on disk until a settings change is saved. See
+/// [`ConfigRecovery`].
 pub fn load_from_dir(dir: &Path) -> LoadedConfig {
     let path = config_file_path(dir);
-    let (config, origin, recovery_kind) = match fs::read_to_string(&path) {
+    let (mut config, origin, recovery) = match fs::read_to_string(&path) {
         Ok(contents) => match Config::from_json_lenient(&contents) {
             Ok(loaded) => {
                 if !loaded.migration_notes.is_empty() {
@@ -131,37 +147,40 @@ pub fn load_from_dir(dir: &Path) -> LoadedConfig {
                         loaded.reset_fields.join(", ")
                     );
                 }
-                let some_fields_reset = !loaded.reset_fields.is_empty();
-                let kind = if loaded.is_newer_schema() {
+                let recovery = if loaded.is_newer_schema() {
                     log::warn!(
                         "config at {} has schema version {}, newer than the supported {}; \
-                         loading what this build understands and keeping a backup",
+                         loading what this build understands and leaving the file untouched \
+                         until settings are changed",
                         path.display(),
                         loaded.schema_version,
                         CONFIG_SCHEMA_VERSION
                     );
-                    Some(RecoveryKind::NewerVersion)
+                    Some(ConfigRecovery {
+                        kind: RecoveryKind::NewerVersion,
+                        reset_fields: loaded.reset_fields,
+                        schema_version: Some(loaded.schema_version),
+                        backup_path: None,
+                    })
                 } else if !loaded.reset_fields.is_empty() {
-                    Some(RecoveryKind::PartialReset)
+                    Some(back_up(
+                        dir,
+                        &path,
+                        RecoveryKind::PartialReset,
+                        loaded.reset_fields,
+                    ))
                 } else {
                     None
                 };
-                (
-                    loaded.config,
-                    ConfigOrigin::Loaded,
-                    kind.map(|kind| (kind, some_fields_reset)),
-                )
+                (loaded.config, ConfigOrigin::Loaded, recovery)
             }
             Err(err) => {
                 log::warn!(
                     "config at {} is corrupt ({err}); falling back to defaults",
                     path.display()
                 );
-                (
-                    Config::default(),
-                    ConfigOrigin::Corrupt,
-                    Some((RecoveryKind::Corrupt, true)),
-                )
+                let recovery = back_up(dir, &path, RecoveryKind::Corrupt, Vec::new());
+                (Config::default(), ConfigOrigin::Corrupt, Some(recovery))
             }
         },
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
@@ -173,15 +192,11 @@ pub fn load_from_dir(dir: &Path) -> LoadedConfig {
                 "could not read config at {} ({err}); using defaults",
                 path.display()
             );
-            (
-                Config::default(),
-                ConfigOrigin::Corrupt,
-                Some((RecoveryKind::Corrupt, true)),
-            )
+            let recovery = back_up(dir, &path, RecoveryKind::Corrupt, Vec::new());
+            (Config::default(), ConfigOrigin::Corrupt, Some(recovery))
         }
     };
-    let recovery = recovery_kind.map(|(kind, reset)| back_up(dir, &path, kind, reset));
-    let mut config = config;
+
     if let Some(recovery) = &recovery {
         // Whoever owned an unreadable file has used Tile before; the welcome
         // walkthrough is not owed to them on this launch or the next. A file
@@ -189,10 +204,11 @@ pub fn load_from_dir(dir: &Path) -> LoadedConfig {
         if recovery.kind == RecoveryKind::Corrupt {
             config.orientation_shown = true;
         }
-        // With the old file safely aside, put a readable one in its place so
-        // the next launch neither repeats this notice nor mistakes the user
-        // for a first run.
-        if recovery.backup_path.is_some() {
+        // For Corrupt and PartialReset, put a readable config in place once
+        // the old file is safely aside so the next launch neither repeats this
+        // notice nor mistakes the user for a first run. NewerVersion files
+        // stay untouched on disk until the user explicitly changes a setting.
+        if recovery.kind != RecoveryKind::NewerVersion && recovery.backup_path.is_some() {
             if let Err(err) = save_to_dir(dir, &config) {
                 log::error!("could not write the recovered config after backing up: {err}");
             }
@@ -205,10 +221,15 @@ pub fn load_from_dir(dir: &Path) -> LoadedConfig {
     }
 }
 
-/// Moves a config that could not be loaded as-is out of the way so it
-/// survives the next save, then trims old backups.
-fn back_up(dir: &Path, path: &Path, kind: RecoveryKind, some_fields_reset: bool) -> ConfigRecovery {
-    let backup = unused_backup_path(dir, unix_seconds());
+/// Moves a corrupt or partially reset config out of the way so it survives the
+/// next save, then trims old backups.
+fn back_up(
+    dir: &Path,
+    path: &Path,
+    kind: RecoveryKind,
+    reset_fields: Vec<String>,
+) -> ConfigRecovery {
+    let backup = unused_backup_path(dir, backup_file_name(unix_seconds()));
     let backup_path = match fs::rename(path, &backup) {
         Ok(()) => {
             log::warn!("moved the original config to {}", backup.display());
@@ -237,23 +258,111 @@ fn back_up(dir: &Path, path: &Path, kind: RecoveryKind, some_fields_reset: bool)
     }
     ConfigRecovery {
         kind,
-        some_fields_reset,
+        reset_fields,
+        schema_version: None,
         backup_path,
+    }
+}
+
+/// Backs up an untouched newer-schema `config.json` in `dir` to
+/// `config.v<schema_version>-backup-<timestamp>.json`, atomically writes
+/// `config` over `config.json`, and prunes older backups past [`MAX_BACKUPS`].
+///
+/// If `config.json` no longer exists on disk, writes `config` directly and
+/// returns `Ok(None)`. If backing up fails, `config.json` is never touched. If
+/// writing `config` fails after creating the backup, the redundant backup is
+/// removed so repeated failed saves neither litter the directory nor prune
+/// older backups, leaving `config.json` intact for a later retry.
+pub fn save_replacing_newer_version(
+    dir: &Path,
+    schema_version: u32,
+    config: &Config,
+) -> io::Result<Option<PathBuf>> {
+    let path = config_file_path(dir);
+    let backup = match fs::read(&path) {
+        Ok(bytes) => {
+            let backup = unused_backup_path(
+                dir,
+                versioned_backup_file_name(schema_version, unix_seconds()),
+            );
+            write_synced(&backup, &bytes)?;
+            Some(backup)
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err),
+    };
+    if let Err(err) = save_to_dir(dir, config) {
+        if let Some(backup) = backup {
+            let _ = fs::remove_file(&backup);
+        }
+        return Err(err);
+    }
+    if let Some(backup) = &backup {
+        log::warn!(
+            "backed up newer-schema (v{schema_version}) config to {}",
+            backup.display()
+        );
+        prune_backups(dir, backup);
+    }
+    Ok(backup)
+}
+
+fn split_config_file_name() -> (&'static str, Option<&'static str>) {
+    let path = Path::new(CONFIG_FILE_NAME);
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("config");
+    let ext = path.extension().and_then(|ext| ext.to_str());
+    (stem, ext)
+}
+
+fn format_backup_name(tag: &str) -> String {
+    let (stem, ext) = split_config_file_name();
+    match ext {
+        Some(ext) => format!("{stem}.{tag}.{ext}"),
+        None => format!("{stem}.{tag}"),
+    }
+}
+
+fn is_ascii_digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn parse_timestamp_and_suffix(rest: &str) -> Option<(u64, u32)> {
+    match rest.split_once('-') {
+        Some((ts, n)) if is_ascii_digits(ts) && is_ascii_digits(n) => {
+            Some((ts.parse().ok()?, n.parse().ok()?))
+        }
+        None if is_ascii_digits(rest) => Some((rest.parse().ok()?, 0)),
+        _ => None,
     }
 }
 
 /// Sort key for a backup file name: `(timestamp, same-second suffix)`, or
 /// `None` for anything that is not one of our backups.
+///
+/// Matches both `config.corrupt-<ts>[-<n>].json` and
+/// `config.v<version>-backup-<ts>[-<n>].json`.
 fn backup_sort_key(name: &str) -> Option<(u64, u32)> {
-    const MARKER: &str = ".corrupt-";
-    let template = backup_file_name(0);
-    let split = template.find(MARKER)? + MARKER.len();
-    let (prefix, suffix) = (&template[..split], &template[split + 1..]);
-    let rest = name.strip_prefix(prefix)?.strip_suffix(suffix)?;
-    match rest.split_once('-') {
-        Some((ts, n)) => Some((ts.parse().ok()?, n.parse().ok()?)),
-        None => Some((rest.parse().ok()?, 0)),
+    let (stem, ext) = split_config_file_name();
+    let rest = name.strip_prefix(stem)?.strip_prefix('.')?;
+    let body = match ext {
+        Some(ext) => rest.strip_suffix(ext)?.strip_suffix('.')?,
+        None => rest,
+    };
+    if let Some(ts_part) = body.strip_prefix("corrupt-") {
+        return parse_timestamp_and_suffix(ts_part);
     }
+    if let Some(after_v) = body.strip_prefix('v') {
+        let (version, ts_part) = after_v.split_once("-backup-")?;
+        if !is_ascii_digits(version) {
+            return None;
+        }
+        let _: u32 = version.parse().ok()?;
+        return parse_timestamp_and_suffix(ts_part);
+    }
+    None
 }
 
 /// Keeps `keep` plus the newest `MAX_BACKUPS - 1` other backups in `dir`, so
@@ -286,29 +395,28 @@ fn prune_backups(dir: &Path, keep: &Path) {
     }
 }
 
-/// The backup name for a corrupt config found at `timestamp`, e.g.
-/// `config.corrupt-1767225600.json`.
+/// The backup name for a corrupt or partially reset config found at
+/// `timestamp`, e.g. `config.corrupt-1767225600.json`.
 pub fn backup_file_name(timestamp: u64) -> String {
-    let path = Path::new(CONFIG_FILE_NAME);
-    let stem = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("config");
-    match path.extension().and_then(|ext| ext.to_str()) {
-        Some(ext) => format!("{stem}.corrupt-{timestamp}.{ext}"),
-        None => format!("{stem}.corrupt-{timestamp}"),
-    }
+    format_backup_name(&format!("corrupt-{timestamp}"))
 }
 
-/// A backup path in `dir` that does not exist yet. Two corrupt loads in the
-/// same second must not have the second one replace the first backup.
-fn unused_backup_path(dir: &Path, timestamp: u64) -> PathBuf {
-    let first = dir.join(backup_file_name(timestamp));
+/// The backup name for a newer-schema config (`schemaVersion = N`) backed up
+/// at `timestamp`, e.g. `config.v3-backup-1767225600.json`.
+pub fn versioned_backup_file_name(schema_version: u32, timestamp: u64) -> String {
+    format_backup_name(&format!("v{schema_version}-backup-{timestamp}"))
+}
+
+/// A backup path in `dir` that does not exist yet. Two backups created in the
+/// same second must not have the second one replace the first.
+fn unused_backup_path(dir: &Path, base_name: String) -> PathBuf {
+    let first = dir.join(&base_name);
     if !first.exists() {
         return first;
     }
-    let name = backup_file_name(timestamp);
-    let (stem, ext) = name.rsplit_once('.').unwrap_or((name.as_str(), ""));
+    let (stem, ext) = base_name
+        .rsplit_once('.')
+        .unwrap_or((base_name.as_str(), ""));
     (1u32..)
         .map(|n| {
             if ext.is_empty() {
@@ -364,14 +472,18 @@ pub fn save_to_dir(dir: &Path, config: &Config) -> io::Result<()> {
 
 /// Writes `bytes` to a new file at `path` and flushes it to disk, so the
 /// rename that follows can never publish a file whose contents are still only
-/// in the OS cache.
+/// in the OS cache. Removes any partial file if writing or syncing fails.
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
+    let result = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
 }
 
 #[cfg(test)]
@@ -427,7 +539,7 @@ mod tests {
             .filter(|path| {
                 path.file_name()
                     .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("config.corrupt-"))
+                    .is_some_and(|name| backup_sort_key(name).is_some())
             })
             .collect();
         found.sort();
@@ -439,6 +551,10 @@ mod tests {
         assert_eq!(
             backup_file_name(1_767_225_600),
             "config.corrupt-1767225600.json"
+        );
+        assert_eq!(
+            versioned_backup_file_name(3, 1_767_225_600),
+            "config.v3-backup-1767225600.json"
         );
     }
 
@@ -497,13 +613,22 @@ mod tests {
     #[test]
     fn a_second_backup_in_the_same_second_does_not_replace_the_first() {
         let dir = TempDir::new();
-        let first = unused_backup_path(&dir.0, 42);
+        let first = unused_backup_path(&dir.0, backup_file_name(42));
         fs::write(&first, b"first").unwrap();
-        let second = unused_backup_path(&dir.0, 42);
+        let second = unused_backup_path(&dir.0, backup_file_name(42));
         assert_ne!(first, second);
         assert_eq!(
             second.file_name().unwrap().to_str().unwrap(),
             "config.corrupt-42-1.json"
+        );
+
+        let v_first = unused_backup_path(&dir.0, versioned_backup_file_name(3, 42));
+        fs::write(&v_first, b"first").unwrap();
+        let v_second = unused_backup_path(&dir.0, versioned_backup_file_name(3, 42));
+        assert_ne!(v_first, v_second);
+        assert_eq!(
+            v_second.file_name().unwrap().to_str().unwrap(),
+            "config.v3-backup-42-1.json"
         );
     }
 
@@ -592,7 +717,8 @@ mod tests {
     #[test]
     fn a_wrong_typed_field_resets_only_that_field_and_keeps_a_backup() {
         let dir = TempDir::new();
-        let original = br#"{"schemaVersion":2,"launchOnLogin":false,"gap":"wide"}"#;
+        let original =
+            br#"{"schemaVersion":2,"launchOnLogin":false,"gap":"wide","keys":{"left-half":99}}"#;
         fs::write(config_file_path(&dir.0), original).unwrap();
 
         let loaded = load_from_dir(&dir.0);
@@ -603,6 +729,11 @@ mod tests {
         assert_eq!(loaded.config.gaps, Config::default().gaps);
         let recovery = loaded.recovery.expect("a partial reset is reported");
         assert_eq!(recovery.kind, RecoveryKind::PartialReset);
+        assert_eq!(recovery.schema_version, None);
+        assert_eq!(
+            recovery.reset_fields,
+            vec!["gap".to_string(), "keys.left-half".to_string()]
+        );
         let backup = recovery.backup_path.expect("the original is kept");
         assert_eq!(fs::read(&backup).unwrap(), original);
         // The recovered config replaces the file, so the next launch is quiet.
@@ -649,37 +780,115 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_schema_version_is_loaded_and_backed_up() {
+    fn a_newer_schema_version_is_loaded_without_touching_disk() {
         let dir = TempDir::new();
+        let newer_version = CONFIG_SCHEMA_VERSION + 1;
         let original = format!(
-            r#"{{"schemaVersion":{},"launchOnLogin":false,"futureThing":[1]}}"#,
-            CONFIG_SCHEMA_VERSION + 1
+            r#"{{"schemaVersion":{newer_version},"launchOnLogin":false,"futureThing":[1]}}"#
         );
-        fs::write(config_file_path(&dir.0), &original).unwrap();
+        let path = config_file_path(&dir.0);
+        fs::write(&path, &original).unwrap();
 
         let loaded = load_from_dir(&dir.0);
 
+        assert_eq!(loaded.origin, ConfigOrigin::Loaded);
+        assert!(!loaded.is_first_run());
         assert!(!loaded.config.launch_on_login);
         let recovery = loaded.recovery.expect("a newer file is reported");
         assert_eq!(recovery.kind, RecoveryKind::NewerVersion);
-        assert!(!recovery.some_fields_reset);
-        let backup = recovery.backup_path.expect("the original is kept");
-        assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+        assert_eq!(recovery.schema_version, Some(newer_version));
+        assert!(recovery.reset_fields.is_empty());
+        assert!(recovery.backup_path.is_none());
+        assert!(backups_in(&dir.0).is_empty());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
     }
 
     #[test]
-    fn a_newer_schema_version_with_a_bad_field_reports_both() {
+    fn a_newer_schema_version_with_a_bad_field_reports_exact_reset_fields() {
         let dir = TempDir::new();
+        let newer_version = CONFIG_SCHEMA_VERSION + 1;
         let original = format!(
-            r#"{{"schemaVersion":{},"launchOnLogin":"maybe"}}"#,
-            CONFIG_SCHEMA_VERSION + 1
+            r#"{{"schemaVersion":{newer_version},"launchOnLogin":"maybe","keys":{{"right-half":true}}}}"#
         );
-        fs::write(config_file_path(&dir.0), &original).unwrap();
+        let path = config_file_path(&dir.0);
+        fs::write(&path, &original).unwrap();
 
         let recovery = load_from_dir(&dir.0).recovery.unwrap();
 
         assert_eq!(recovery.kind, RecoveryKind::NewerVersion);
-        assert!(recovery.some_fields_reset);
+        assert_eq!(recovery.schema_version, Some(newer_version));
+        assert_eq!(
+            recovery.reset_fields,
+            vec!["keys.right-half".to_string(), "launchOnLogin".to_string()]
+        );
+        assert!(recovery.backup_path.is_none());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn save_replacing_newer_version_backs_up_writes_and_prunes_shared_cap() {
+        let dir = TempDir::new();
+        let newer_version = CONFIG_SCHEMA_VERSION + 1;
+        let original = format!(r#"{{"schemaVersion":{newer_version},"futureThing":[1]}}"#);
+        let path = config_file_path(&dir.0);
+        fs::write(&path, &original).unwrap();
+
+        // Pre-seed a mix of corrupt and versioned backups past MAX_BACKUPS.
+        let seeded: Vec<PathBuf> = (1..=MAX_BACKUPS as u64 + 1)
+            .map(|ts| {
+                let name = if ts % 2 == 0 {
+                    versioned_backup_file_name(newer_version + 1, ts)
+                } else {
+                    backup_file_name(ts)
+                };
+                let p = dir.0.join(name);
+                fs::write(&p, b"old").unwrap();
+                p
+            })
+            .collect();
+        let unrelated = dir.0.join("config.v3-backup-notes.txt");
+        fs::write(&unrelated, b"keep me").unwrap();
+
+        let next_config = Config {
+            gaps: tile_core::Gaps::uniform(12.0),
+            ..Config::default()
+        };
+        let backup = save_replacing_newer_version(&dir.0, newer_version, &next_config)
+            .unwrap()
+            .expect("backup should be created");
+
+        let name = backup.file_name().unwrap().to_str().unwrap();
+        assert!(
+            name.starts_with(&format!("config.v{newer_version}-backup-")),
+            "unexpected backup name: {name}"
+        );
+        assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+        assert_eq!(load_from_dir(&dir.0).config, next_config);
+        let remaining = backups_in(&dir.0);
+        assert_eq!(remaining.len(), MAX_BACKUPS);
+        assert!(remaining.contains(&backup));
+        for pruned in &seeded[..2] {
+            assert!(!pruned.exists(), "{} should be pruned", pruned.display());
+        }
+        for kept in &seeded[2..] {
+            assert!(kept.exists(), "{} should be kept", kept.display());
+        }
+        assert!(unrelated.exists());
+    }
+
+    #[test]
+    fn save_replacing_newer_version_writes_config_without_backup_when_missing() {
+        let dir = TempDir::new();
+        let next_config = Config {
+            gaps: tile_core::Gaps::uniform(9.0),
+            ..Config::default()
+        };
+        assert_eq!(
+            save_replacing_newer_version(&dir.0, CONFIG_SCHEMA_VERSION + 1, &next_config).unwrap(),
+            None
+        );
+        assert!(backups_in(&dir.0).is_empty());
+        assert_eq!(load_from_dir(&dir.0).config, next_config);
     }
 
     #[test]
@@ -739,8 +948,16 @@ mod tests {
     fn backup_sort_keys_order_same_second_suffixes() {
         assert_eq!(backup_sort_key("config.corrupt-42.json"), Some((42, 0)));
         assert_eq!(backup_sort_key("config.corrupt-42-3.json"), Some((42, 3)));
+        assert_eq!(backup_sort_key("config.v3-backup-42.json"), Some((42, 0)));
+        assert_eq!(backup_sort_key("config.v3-backup-42-2.json"), Some((42, 2)));
         assert_eq!(backup_sort_key("config.json"), None);
         assert_eq!(backup_sort_key("config.corrupt-x.json"), None);
+        assert_eq!(backup_sort_key("config.corrupt-+42.json"), None);
+        assert_eq!(backup_sort_key("config.v-backup-42.json"), None);
+        assert_eq!(backup_sort_key("config.vx-backup-42.json"), None);
+        assert_eq!(backup_sort_key("config.v3-backup-x.json"), None);
+        assert_eq!(backup_sort_key("config.v3-backup-42-1-2.json"), None);
+        assert_eq!(backup_sort_key("config.v3-backup-notes.txt"), None);
     }
 
     #[test]

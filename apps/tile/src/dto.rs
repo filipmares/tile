@@ -51,11 +51,14 @@ pub struct BuildInfoDto {
 pub struct ConfigRecoveryDto {
     /// Why the saved file could not be loaded as-is.
     pub kind: ConfigRecoveryKindDto,
-    /// Whether any setting was reset to its default or, for an unreadable
-    /// shortcut, cleared. A `newer-version` file may have had these too.
-    pub some_fields_reset: bool,
-    /// Where the original file was kept, or `None` when it could not be
-    /// moved aside and settings are therefore not being saved this session.
+    /// Exact JSON field paths that could not be read and fell back to defaults
+    /// (or were cleared, for unreadable shortcuts).
+    pub reset_fields: Vec<String>,
+    /// The file's declared `schemaVersion` when `kind` is `newer-version`.
+    pub schema_version: Option<u32>,
+    /// Where the original file was kept, or `None` when a `newer-version` file
+    /// is still untouched on disk or an unreadable file could not be moved
+    /// aside (in which case settings are not saved this session).
     pub backup_path: Option<String>,
 }
 
@@ -82,7 +85,8 @@ impl From<&ConfigRecovery> for ConfigRecoveryDto {
     fn from(recovery: &ConfigRecovery) -> Self {
         ConfigRecoveryDto {
             kind: recovery.kind.into(),
-            some_fields_reset: recovery.some_fields_reset,
+            reset_fields: recovery.reset_fields.clone(),
+            schema_version: recovery.schema_version,
             backup_path: recovery
                 .backup_path
                 .as_ref()
@@ -347,6 +351,31 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&failed).unwrap(),
             r#"{"status":"error","kind":"signature"}"#
+        );
+    }
+
+    #[test]
+    fn config_recovery_serializes_the_ui_contract() {
+        let partial = ConfigRecoveryDto::from(&ConfigRecovery {
+            kind: RecoveryKind::PartialReset,
+            reset_fields: vec!["gap".into(), "keys.left-half".into()],
+            schema_version: None,
+            backup_path: Some(std::path::PathBuf::from("/tmp/config.corrupt-42.json")),
+        });
+        assert_eq!(
+            serde_json::to_string(&partial).unwrap(),
+            r#"{"kind":"partial-reset","resetFields":["gap","keys.left-half"],"schemaVersion":null,"backupPath":"/tmp/config.corrupt-42.json"}"#
+        );
+
+        let newer = ConfigRecoveryDto::from(&ConfigRecovery {
+            kind: RecoveryKind::NewerVersion,
+            reset_fields: vec![],
+            schema_version: Some(3),
+            backup_path: None,
+        });
+        assert_eq!(
+            serde_json::to_string(&newer).unwrap(),
+            r#"{"kind":"newer-version","resetFields":[],"schemaVersion":3,"backupPath":null}"#
         );
     }
 
