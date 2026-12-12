@@ -13,7 +13,6 @@ export type SettingsErrorKind =
   | "notSaved"
   | "loginItem"
   | "outOfSync"
-  | "shortcutTaken"
   | "invalidShortcut";
 
 /** The `kind` of a settings command rejection, or `null` for anything else. */
@@ -23,7 +22,6 @@ export function settingsErrorKind(err: unknown): SettingsErrorKind | null {
   return kind === "notSaved" ||
     kind === "loginItem" ||
     kind === "outOfSync" ||
-    kind === "shortcutTaken" ||
     kind === "invalidShortcut"
     ? kind
     : null;
@@ -38,8 +36,6 @@ export function settingsErrorMessage(err: unknown): string {
       return "Tile could not change whether it opens at login. Your system may be blocking it. Try again, or check the login items in your system settings.";
     case "outOfSync":
       return `Tile could not save this change, so it was undone, but whether Tile opens at login may no longer match this setting. Turn ${loginItemLabel()} off and on again to fix it.`;
-    case "shortcutTaken":
-      return "Another shortcut is already using this combination, so nothing changed.";
     case "invalidShortcut":
       return "That modifier cannot be used with these shortcuts. Choose a different modifier.";
     default:
