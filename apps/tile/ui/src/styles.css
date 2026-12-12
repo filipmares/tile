@@ -8,9 +8,17 @@
  *     accent indicator, authentic WinUI 3 ToggleSwitch, 4px beveled buttons.
  * ========================================================================== */
 
+@font-face {
+  font-family: "Allo";
+  src: url("./fonts/AlloVariableFriendly.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
 :root {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
-    "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Allo", -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, "SF Mono",
     Menlo, Consolas, monospace;
 
@@ -167,8 +175,8 @@
  * Windows 11 Fluent 2 Overrides (`html[data-os="win"]`)
  * ========================================================================== */
 html[data-os="win"] {
-  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI",
-    system-ui, sans-serif;
+  --font-sans: "Allo", "Segoe UI Variable Text", "Segoe UI Variable",
+    "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
 
   --shell-bg: linear-gradient(160deg, #eff2f7 0%, #f3f3f3 48%, #f1f0f5 100%);
