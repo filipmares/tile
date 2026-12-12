@@ -74,14 +74,26 @@ const STRINGS = {
     "The following settings couldn't be read and were reset to their defaults (unreadable shortcuts were cleared).",
   recoveryPartialResetFallback:
     "Some settings couldn't be read: they were reset to their defaults, and any unreadable shortcuts were cleared.",
-  recoveryNewerUntouched: (version: number | null) =>
-    `Your settings were saved by a newer version of Tile${version !== null ? ` (v${version})` : ""}. What this version understands was loaded, and your file on disk has been left untouched until you change a setting here.`,
-  recoveryNewerUntouchedWithResets: (version: number | null) =>
-    `Your settings were saved by a newer version of Tile${version !== null ? ` (v${version})` : ""}. The following settings couldn't be read and fell back to defaults (unreadable shortcuts were cleared). Your file on disk has been left untouched until you change a setting here.`,
-  recoveryNewerBackedUp: (version: number | null) =>
-    `Your settings were saved by a newer version of Tile${version !== null ? ` (v${version})` : ""}. What this version understands was kept, and a backup of the ${version !== null ? `v${version} ` : "newer "}file was saved before applying your changes.`,
-  recoveryNewerBackedUpWithResets: (version: number | null) =>
-    `Your settings were saved by a newer version of Tile${version !== null ? ` (v${version})` : ""}. The following settings couldn't be read and fell back to defaults (unreadable shortcuts were cleared). A backup of the ${version !== null ? `v${version} ` : "newer "}file was saved before applying your changes.`,
+  recoveryNewer: (
+    version: number | null,
+    hasResets: boolean,
+    backedUp: boolean,
+  ) => {
+    const tag = version !== null ? ` (v${version})` : "";
+    const fileLabel = version !== null ? `v${version} ` : "newer ";
+    const intro = `Your settings were saved by a newer version of Tile${tag}.`;
+    if (hasResets) {
+      const resets =
+        "The following settings couldn't be read and fell back to defaults (unreadable shortcuts were cleared).";
+      const fate = backedUp
+        ? `A backup of the ${fileLabel}file was saved before applying your changes.`
+        : "Your file on disk has been left untouched until you change a setting here.";
+      return `${intro} ${resets} ${fate}`;
+    }
+    return backedUp
+      ? `${intro} What this version understands was kept, and a backup of the ${fileLabel}file was saved before applying your changes.`
+      : `${intro} What this version understands was loaded, and your file on disk has been left untouched until you change a setting here.`;
+  },
   recoveredWithBackup: "A copy of the old file was kept.",
   recoveredWithoutBackup:
     "The old file could not be copied, so changes made now will not be saved until Tile restarts — that keeps the old file from being overwritten.",
@@ -248,7 +260,7 @@ function renderBuildInfo(info: BuildInfo): void {
   }
 }
 
-const ACTION_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+const ACTION_LABELS: ReadonlyMap<string, string> = new Map(
   ACTIONS.map((action) => [action.id, action.label]),
 );
 
@@ -256,7 +268,7 @@ const ACTION_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
 function resetFieldLabel(field: string): string | null {
   if (field.startsWith("keys.") || field.startsWith("bindings.")) {
     const action = field.slice(field.indexOf(".") + 1);
-    const label = ACTION_LABELS[action];
+    const label = ACTION_LABELS.get(action);
     return label ? `${label} shortcut` : null;
   }
   switch (field) {
@@ -292,19 +304,16 @@ function renderResetFields(fields: readonly string[]): void {
   dom.recoveryFields.hidden = fields.length === 0;
   for (const field of fields) {
     const item = document.createElement("li");
+    const key = document.createElement("code");
+    key.className = "recovery-field__key";
+    key.textContent = field;
     const label = resetFieldLabel(field);
     if (label) {
       const name = document.createElement("span");
       name.className = "recovery-field__label";
       name.textContent = label;
-      const key = document.createElement("code");
-      key.className = "recovery-field__key";
-      key.textContent = field;
       item.append(name, " ", key);
     } else {
-      const key = document.createElement("code");
-      key.className = "recovery-field__key";
-      key.textContent = field;
       item.append(key);
     }
     dom.recoveryFields.append(item);
@@ -313,20 +322,17 @@ function renderResetFields(fields: readonly string[]): void {
 
 let activeRecovery: ConfigRecovery | null = null;
 let recoveryDismissed = false;
+let recoveryTicket = 0;
 
 function renderConfigRecovery(recovery: ConfigRecovery): void {
   const hasResets = recovery.resetFields.length > 0;
   if (recovery.kind === "newer-version") {
     dom.recoveryHeading.textContent = STRINGS.recoveryHeadingNewer;
-    if (recovery.backupPath !== null) {
-      dom.recoveryMessage.textContent = hasResets
-        ? STRINGS.recoveryNewerBackedUpWithResets(recovery.schemaVersion)
-        : STRINGS.recoveryNewerBackedUp(recovery.schemaVersion);
-    } else {
-      dom.recoveryMessage.textContent = hasResets
-        ? STRINGS.recoveryNewerUntouchedWithResets(recovery.schemaVersion)
-        : STRINGS.recoveryNewerUntouched(recovery.schemaVersion);
-    }
+    dom.recoveryMessage.textContent = STRINGS.recoveryNewer(
+      recovery.schemaVersion,
+      hasResets,
+      recovery.backupPath !== null,
+    );
   } else {
     dom.recoveryHeading.textContent = STRINGS.recoveryHeadingRecovered;
     const reason =
@@ -373,6 +379,7 @@ async function refreshPendingRecovery(): Promise<void> {
   ) {
     return;
   }
+  const ticket = ++recoveryTicket;
   let next: ConfigRecovery | null;
   try {
     next = await getConfigRecovery();
@@ -380,7 +387,7 @@ async function refreshPendingRecovery(): Promise<void> {
     console.error("could not refresh the settings recovery notice", err);
     return;
   }
-  if (recoveryDismissed) return;
+  if (recoveryDismissed || ticket !== recoveryTicket) return;
   if (!next) {
     activeRecovery = null;
     dom.recoveryPanel.hidden = true;
