@@ -382,6 +382,16 @@ fn key_down_verdict(
     if is_modifier_vk(vk) {
         return KeyVerdict::Pass;
     }
+    if !bindings
+        .iter()
+        .any(|binding| binding.vk == vk && binding.extended.map_or(true, |req| req == extended))
+    {
+        if key_bit_is_set(tracker.swallowed, vk, extended) {
+            take_key_bit(tracker.swallowed, vk, extended);
+            take_key_bit(tracker.held, vk, extended);
+        }
+        return KeyVerdict::Pass;
+    }
     let last_down = &tracker.last_down[key_index(vk, extended)];
     let mods = modifiers();
     let matched = match_binding_in(bindings, vk, extended, mods);
@@ -3042,6 +3052,36 @@ mod tests {
             KeyVerdict::Pass
         );
         assert!(!keys.up(VK_RIGHT.0));
+    }
+
+    #[test]
+    fn unbound_key_passes_without_querying_modifiers() {
+        let keys = LocalKeys::new();
+        let verdict = key_down_verdict(
+            &table(),
+            VK_RIGHT.0,
+            false,
+            1,
+            || panic!("unbound keys must not query OS modifier state"),
+            &keys.tracker(),
+        );
+        assert_eq!(verdict, KeyVerdict::Pass);
+
+        // An empty hook table (composition-only hook) also skips modifier queries
+        // and still clears any stale swallowed bit on that key.
+        set_key_bit(&keys.swallowed, VK_LEFT.0, false);
+        set_key_bit(&keys.held, VK_LEFT.0, false);
+        let verdict = key_down_verdict(
+            &[],
+            VK_LEFT.0,
+            false,
+            2,
+            || panic!("composition-only hook must not query OS modifier state"),
+            &keys.tracker(),
+        );
+        assert_eq!(verdict, KeyVerdict::Pass);
+        assert!(!key_bit_is_set(&keys.swallowed, VK_LEFT.0, false));
+        assert!(!key_bit_is_set(&keys.held, VK_LEFT.0, false));
     }
 
     #[test]
