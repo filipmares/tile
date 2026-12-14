@@ -150,3 +150,24 @@ jobs:
       # bundling belongs to release.yml, which builds every tag from scratch.
       - name: Build (debug)
         run: cargo build --workspace
+
+      - name: Compile and verify macOS 26 layered icon
+        if: matrix.os == 'macos-latest'
+        run: ./scripts/compile-macos-icon.sh --render-previews target/macos-icon/previews
+
+      - name: Verify macOS app bundle icon wiring
+        if: matrix.os == 'macos-latest'
+        run: |
+          (cd apps/tile && ./ui/node_modules/.bin/tauri build --debug --no-sign --bundles app \
+            --config tauri.macos-icon.conf.json \
+            --config '{"build":{"beforeBuildCommand":""},"bundle":{"createUpdaterArtifacts":false}}')
+          ./scripts/compile-macos-icon.sh --verify-app target/debug/bundle/macos/Tile.app
+
+      - name: Upload macOS icon previews
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-icon-previews
+          path: target/macos-icon/previews/*.png
+          if-no-files-found: ignore
+          retention-days: 7

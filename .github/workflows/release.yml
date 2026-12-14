@@ -234,7 +234,10 @@ jobs:
           # hardened runtime, spctl, stapling — has nothing left to inspect.
           # The .app is a directory, so the attest and upload steps skip it and
           # it never reaches the release.
-          - os: macos-latest
+          # `macos-26` ships Xcode 26+ whose `actool` compiles Tile.icon into
+          # Assets.car for macOS 26 Liquid Glass while keeping icon.icns for
+          # macOS 10.15-15.
+          - os: macos-26
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
             args: --target universal-apple-darwin --bundles app,dmg
           # Windows ships the NSIS setup .exe only. The WiX .msi is deliberately
@@ -307,7 +310,7 @@ jobs:
       # rather than skipping notarization, so a partial configuration is
       # rejected here with a comprehensible message instead.
       - name: Configure macOS code signing (only when secrets are present)
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.os, 'macos-')
         shell: bash
         env:
           IN_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -344,6 +347,19 @@ jobs:
             exit 1
           fi
 
+      # Compiles apps/tile/icons/Tile.icon into Assets.car via `xcrun actool`
+      # in a plain shell and writes a Tauri config overlay injecting
+      # Resources/Assets.car and CFBundleIconName=Tile while preserving
+      # icon.icns for macOS 10.15-15.
+      - name: Compile macOS 26 layered icon
+        id: macos-icon
+        if: startsWith(matrix.os, 'macos-')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/compile-macos-icon.sh
+          echo "config-arg=--config tauri.macos-icon.conf.json" >> "$GITHUB_OUTPUT"
+
       # Signs tile.exe and the installer through Tauri's `signCommand`; see the
       # action for why. windows-signing-check.yml runs the same action without
       # publishing anything, so signing can be proven before a tag relies on it.
@@ -375,7 +391,7 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
         with:
           projectPath: apps/tile
-          args: ${{ matrix.args }} ${{ steps.windows-signing.outputs.config-arg }}
+          args: ${{ matrix.args }} ${{ steps.macos-icon.outputs.config-arg }} ${{ steps.windows-signing.outputs.config-arg }}
 
       - name: Verify updater artifacts
         shell: bash
@@ -385,7 +401,7 @@ jobs:
           set -euo pipefail
           updater=""
           signature=""
-          if [ "${{ matrix.os }}" = "macos-latest" ]; then
+          if [[ "${{ matrix.os }}" == macos-* ]]; then
             updater="$(echo "$ARTIFACTS" | jq -r '.[] | select(endswith(".app.tar.gz"))' | head -n1)"
             signature="$(echo "$ARTIFACTS" | jq -r '.[] | select(endswith(".app.tar.gz.sig"))' | head -n1)"
           else
@@ -405,7 +421,7 @@ jobs:
           echo "Verified updater artifact: $updater"
           echo "Verified updater signature: $signature"
 
-          if [ "${{ matrix.os }}" = "macos-latest" ]; then
+          if [[ "${{ matrix.os }}" == macos-* ]]; then
             extract_dir="$(mktemp -d)"
             tar -xzf "$updater" -C "$extract_dir"
             payload="$(find "$extract_dir" -name 'Tile.app' -type d | head -n1)"
@@ -413,18 +429,31 @@ jobs:
               echo "::error::Tile.app was not found inside $updater"
               exit 1
             fi
+            ./scripts/compile-macos-icon.sh --verify-app "$payload"
             codesign --verify --deep --strict --verbose=2 "$payload"
             codesign -dvvv "$payload" 2>&1 | grep -q 'flags=.*runtime' \
               || { echo "::error::Hardened runtime is not enabled on updater payload $payload"; exit 1; }
             xcrun stapler validate "$payload"
           fi
 
+      - name: Verify macOS layered icon bundle
+        if: startsWith(matrix.os, 'macos-')
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(find target -maxdepth 6 -name 'Tile.app' -type d | head -n1)"
+          if [ -z "$app" ]; then
+            echo "::error::No Tile.app found under target/ (searched 6 levels deep)."
+            exit 1
+          fi
+          ./scripts/compile-macos-icon.sh --verify-app "$app"
+
       # The Tauri bundler notarizes and staples the .app, then packages it into
       # a signed .dmg — but the .dmg itself is never submitted to Apple. An
       # un-notarized disk image makes Gatekeeper object when it is mounted from
       # a quarantined download, so submit and staple it separately.
       - name: Notarize and staple the .dmg
-        if: matrix.os == 'macos-latest' && needs.create-release.outputs.macos-signed == 'true'
+        if: startsWith(matrix.os, 'macos-') && needs.create-release.outputs.macos-signed == 'true'
         shell: bash
         env:
           ARTIFACTS: ${{ steps.build.outputs.artifactPaths }}
@@ -446,7 +475,7 @@ jobs:
       # A silently unsigned build is indistinguishable from a signed one until a
       # user downloads it, so assert the exact end state Gatekeeper will see.
       - name: Verify signature and notarization
-        if: matrix.os == 'macos-latest' && needs.create-release.outputs.macos-signed == 'true'
+        if: startsWith(matrix.os, 'macos-') && needs.create-release.outputs.macos-signed == 'true'
         shell: bash
         env:
           ARTIFACTS: ${{ steps.build.outputs.artifactPaths }}
