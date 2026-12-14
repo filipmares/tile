@@ -21,6 +21,11 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": "all",
+    "publisher": "Filip Mares",
+    "copyright": "Copyright © 2026 Filip Mares",
+    "category": "Productivity",
+    "shortDescription": "Keyboard-driven window management for macOS and Windows.",
+    "license": "MIT",
     "resources": {
       "ui/src/fonts/OFL.txt": "Allo-OFL.txt"
     },
