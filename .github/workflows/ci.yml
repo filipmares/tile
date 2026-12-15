@@ -55,6 +55,9 @@ jobs:
         # actually execute here. The Linux build uses the `unsupported` backend.
         run: cargo test -p tile-core -p tile-platform
 
+      - name: Test release SemVer validation
+        run: ./.github/scripts/test-validate-semver.sh
+
   # ---------------------------------------------------------------------------
   # Cross-check job: type-check the macOS (and Windows) backends from Linux.
   #
