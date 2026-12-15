@@ -290,62 +290,6 @@ jobs:
             echo "::error::Updater signing secrets are required."
             exit 1
           fi
-          echo "::add-mask::$IN_TAURI_SIGNING_PRIVATE_KEY"
-          echo "::add-mask::$IN_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
-          {
-            echo 'TAURI_SIGNING_PRIVATE_KEY<<TAURI_SIGNING_PRIVATE_KEY_EOF'
-            echo "$IN_TAURI_SIGNING_PRIVATE_KEY"
-            echo 'TAURI_SIGNING_PRIVATE_KEY_EOF'
-          } >> "$GITHUB_ENV"
-          echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$IN_TAURI_SIGNING_PRIVATE_KEY_PASSWORD" >> "$GITHUB_ENV"
-
-      # macOS signing is a release prerequisite because changing the code
-      # signature invalidates Tile's Accessibility grant. Passing credentials
-      # through as empty strings is still not harmless: the Tauri bundler treats
-      # a defined APPLE_CERTIFICATE as "signing is on" and then fails while
-      # importing it, so values are exported only when present.
-      #
-      # The notarization trio is all-or-nothing: with APPLE_ID and
-      # APPLE_PASSWORD set but no APPLE_TEAM_ID, the Tauri v2 bundler hard-errors
-      # rather than skipping notarization, so a partial configuration is
-      # rejected here with a comprehensible message instead.
-      - name: Configure macOS code signing (only when secrets are present)
-        if: startsWith(matrix.os, 'macos-')
-        shell: bash
-        env:
-          IN_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          IN_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          IN_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          IN_APPLE_ID: ${{ secrets.APPLE_ID }}
-          IN_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          IN_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          export_if_set() {
-            local name="$1" value="$2"
-            if [ -n "$value" ]; then
-              echo "::add-mask::$value"
-              echo "$name=$value" >> "$GITHUB_ENV"
-              echo "$name is configured"
-            fi
-          }
-          export_if_set APPLE_CERTIFICATE "${IN_APPLE_CERTIFICATE:-}"
-          export_if_set APPLE_CERTIFICATE_PASSWORD "${IN_APPLE_CERTIFICATE_PASSWORD:-}"
-          export_if_set APPLE_SIGNING_IDENTITY "${IN_APPLE_SIGNING_IDENTITY:-}"
-
-          if [ -n "${IN_APPLE_CERTIFICATE:-}" ] && [ -z "${IN_APPLE_CERTIFICATE_PASSWORD:-}" ]; then
-            echo "::error::APPLE_CERTIFICATE is set but APPLE_CERTIFICATE_PASSWORD is not; the .p12 cannot be imported."
-            exit 1
-          fi
-
-          if [ -n "${IN_APPLE_ID:-}" ] && [ -n "${IN_APPLE_PASSWORD:-}" ] && [ -n "${IN_APPLE_TEAM_ID:-}" ]; then
-            export_if_set APPLE_ID "$IN_APPLE_ID"
-            export_if_set APPLE_PASSWORD "$IN_APPLE_PASSWORD"
-            export_if_set APPLE_TEAM_ID "$IN_APPLE_TEAM_ID"
-          elif [ -n "${IN_APPLE_ID:-}" ] || [ -n "${IN_APPLE_PASSWORD:-}" ] || [ -n "${IN_APPLE_TEAM_ID:-}" ]; then
-            echo "::error::Notarization needs APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID together; only some of them are set."
-            exit 1
-          fi
 
       # Compiles apps/tile/icons/Tile.icon into Assets.car via `xcrun actool`
       # in a plain shell and writes a Tauri config overlay injecting
@@ -372,6 +316,54 @@ jobs:
           account: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
           certificate-profile: ${{ secrets.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE }}
 
+      # macOS signing is a release prerequisite because changing the code
+      # signature invalidates Tile's Accessibility grant. Required signing and
+      # notarization credentials are validated here and passed directly to the
+      # build and notarization steps via step-level `env` so downstream steps
+      # never inherit them.
+      #
+      # Optional APPLE_SIGNING_IDENTITY must stay unset when absent (passing an
+      # empty string would make the bundler treat it as an explicit identity),
+      # so it is exported to GITHUB_ENV only when non-empty and cleared
+      # immediately after `Build the app`.
+      - name: Configure macOS code signing (only when secrets are present)
+        if: startsWith(matrix.os, 'macos-')
+        shell: bash
+        env:
+          IN_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          IN_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IN_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          IN_APPLE_ID: ${{ secrets.APPLE_ID }}
+          IN_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          IN_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "${IN_APPLE_CERTIFICATE:-}" ] && [ -z "${IN_APPLE_CERTIFICATE_PASSWORD:-}" ]; then
+            echo "::error::APPLE_CERTIFICATE is set but APPLE_CERTIFICATE_PASSWORD is not; the .p12 cannot be imported."
+            exit 1
+          fi
+          if [ -z "${IN_APPLE_CERTIFICATE:-}" ] || [ -z "${IN_APPLE_CERTIFICATE_PASSWORD:-}" ]; then
+            echo "::error::APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD are required for macOS release builds."
+            exit 1
+          fi
+          echo "APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD are configured"
+
+          if [ -n "${IN_APPLE_ID:-}" ] && [ -n "${IN_APPLE_PASSWORD:-}" ] && [ -n "${IN_APPLE_TEAM_ID:-}" ]; then
+            echo "APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID are configured"
+          elif [ -n "${IN_APPLE_ID:-}" ] || [ -n "${IN_APPLE_PASSWORD:-}" ] || [ -n "${IN_APPLE_TEAM_ID:-}" ]; then
+            echo "::error::Notarization needs APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID together; only some of them are set."
+            exit 1
+          else
+            echo "::error::Notarization requires APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID."
+            exit 1
+          fi
+
+          if [ -n "${IN_APPLE_SIGNING_IDENTITY:-}" ]; then
+            echo "::add-mask::$IN_APPLE_SIGNING_IDENTITY"
+            echo "APPLE_SIGNING_IDENTITY=$IN_APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+            echo "APPLE_SIGNING_IDENTITY is configured"
+          fi
+
       # tauri-action is given no tagName, releaseName or releaseId, so it only
       # builds and reports artifactPaths. Uploading happens at the end of the
       # job, once the macOS artifacts have been notarized and stapled.
@@ -380,6 +372,16 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Required macOS signing and notarization credentials are gated to
+          # macOS runners so Windows builds never see them; validation above
+          # guarantees they are non-empty on macOS.
+          APPLE_CERTIFICATE: ${{ startsWith(matrix.os, 'macos-') && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ startsWith(matrix.os, 'macos-') && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ startsWith(matrix.os, 'macos-') && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ startsWith(matrix.os, 'macos-') && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ startsWith(matrix.os, 'macos-') && secrets.APPLE_TEAM_ID || '' }}
           # artifact-signing-cli reads these. They are always *defined* here —
           # a missing secret expands to an empty string, and a partial set could
           # even leave them non-empty while signing is off — so their presence
@@ -392,6 +394,13 @@ jobs:
         with:
           projectPath: apps/tile
           args: ${{ matrix.args }} ${{ steps.macos-icon.outputs.config-arg }} ${{ steps.windows-signing.outputs.config-arg }}
+
+      - name: Clear macOS signing environment
+        if: always() && startsWith(matrix.os, 'macos-')
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "APPLE_SIGNING_IDENTITY=" >> "$GITHUB_ENV"
 
       - name: Verify updater artifacts
         shell: bash
@@ -457,6 +466,9 @@ jobs:
         shell: bash
         env:
           ARTIFACTS: ${{ steps.build.outputs.artifactPaths }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           dmg="$(echo "$ARTIFACTS" | jq -r '.[] | select(endswith(".dmg"))' | head -n1)"
