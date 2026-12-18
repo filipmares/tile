@@ -52,6 +52,7 @@ jobs:
         id: meta
         shell: bash
         env:
+          TAG: ${{ inputs.tag || github.ref_name }}
           # Only presence is checked; the values never leave this step.
           # APPLE_SIGNING_IDENTITY is deliberately absent: when the .p12 is
           # supplied the bundler derives the identity from it, so requiring the
@@ -71,7 +72,11 @@ jobs:
           HAS_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
         run: |
           set -euo pipefail
-          tag="${{ inputs.tag || github.ref_name }}"
+          tag="$TAG"
+          if ! ./.github/scripts/validate-semver.sh --tag "$tag"; then
+            echo "::error::Tag '$tag' is not a valid SemVer 2.0.0 release tag (expected vX.Y.Z, optionally with -prerelease and/or +build metadata)."
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
           # A mismatch here ships installers whose in-app version disagrees with
@@ -92,8 +97,9 @@ jobs:
 
           # A semver pre-release (v0.2.0-rc.1) is published but never marked
           # `latest`, so the download links on the repo front page keep pointing
-          # at the last stable build.
-          if [[ "$tag" == *-* ]]; then
+          # at the last stable build. Strip any +build metadata first so a hyphen
+          # in build metadata (e.g. v1.2.3+build-1) is not treated as prerelease.
+          if [[ "${tag%%+*}" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
@@ -646,11 +652,11 @@ jobs:
           TAG: ${{ needs.create-release.outputs.tag }}
         run: |
           set -euo pipefail
-          version="${TAG#v}"
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Updater version '$version' derived from $TAG is not valid SemVer."
+          if ! ./.github/scripts/validate-semver.sh --tag "$TAG"; then
+            echo "::error::Updater version '${TAG#v}' derived from '$TAG' is not a valid SemVer 2.0.0 version."
             exit 1
           fi
+          version="${TAG#v}"
 
           mkdir updater-assets
           gh release download "$TAG" --repo "${{ github.repository }}" --dir updater-assets
