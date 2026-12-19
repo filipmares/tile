@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use tile_core::{ActionRequest, Hotkey, KeyCode, Modifiers, WindowAction};
 
-use windows::core::{w, HRESULT, PCWSTR};
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{
     ERROR_HOTKEY_ALREADY_REGISTERED, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM,
 };
@@ -2212,7 +2212,7 @@ fn native_modifiers(modifiers: Modifiers) -> HOT_KEY_MODIFIERS {
 }
 
 fn is_already_registered(error: &windows::core::Error) -> bool {
-    error.code() == HRESULT::from_win32(ERROR_HOTKEY_ALREADY_REGISTERED.0)
+    error.code() == ERROR_HOTKEY_ALREADY_REGISTERED.to_hresult()
 }
 
 fn requires_extended_identity(key: KeyCode) -> bool {
