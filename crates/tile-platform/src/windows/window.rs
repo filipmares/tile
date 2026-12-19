@@ -4,7 +4,7 @@ use std::ffi::c_void;
 
 use tile_core::{Rect, Screen, WindowId, WindowSnapshot};
 
-use windows::core::{Error as WinError, BOOL, HRESULT, PCWSTR};
+use windows::core::{Error as WinError, BOOL, PCWSTR};
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
@@ -516,7 +516,7 @@ unsafe fn is_shell_class(hwnd: HWND) -> bool {
 /// window case (`ERROR_ACCESS_DENIED`) so the app can prompt the user to run as
 /// administrator instead of showing an opaque OS error.
 fn classify_setpos_error(e: &WinError) -> PlatformError {
-    if e.code() == HRESULT::from_win32(ERROR_ACCESS_DENIED.0) {
+    if e.code() == ERROR_ACCESS_DENIED.to_hresult() {
         PlatformError::PermissionDenied(
             "the focused window belongs to a process running as administrator; \
              run Tile as administrator to manage it"

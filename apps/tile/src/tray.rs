@@ -235,12 +235,7 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>, kind: BuildKind) -> tauri::Res
         .on_menu_event(move |app, event| handle_menu_event(app, event.id.as_ref(), kind));
 
     if let Some(icon) = tray_icon(app, kind, status, blocked) {
-        builder = builder.icon(icon);
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.icon_as_template(true);
+        builder = builder.icon_templated(icon);
     }
 
     builder.build(app)?;
@@ -643,12 +638,8 @@ fn rebuild<R: Runtime>(app: &AppHandle<R>) {
         log::warn!("could not update tray tooltip: {err}");
     }
     if let Some(icon) = tray_icon(app, kind, status, blocked) {
-        if let Err(err) = tray.set_icon(Some(icon)) {
+        if let Err(err) = tray.set_icon_templated(Some(icon)) {
             log::warn!("could not update tray icon: {err}");
-        }
-        #[cfg(target_os = "macos")]
-        if let Err(err) = tray.set_icon_as_template(true) {
-            log::warn!("could not keep tray icon as a template: {err}");
         }
     }
 }
