@@ -41,11 +41,11 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          # Anchored semver, without a leading v: Cargo, npm and the Tauri
+          # Anchored SemVer 2.0.0 without a leading v: Cargo, npm and the Tauri
           # bundler all reject anything else, but they reject it much later —
           # after a branch and a PR already exist.
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::'$VERSION' is not a valid semver version. Give it without the leading v, e.g. 0.2.0 or 0.2.0-rc.1."
+          if ! ./.github/scripts/validate-semver.sh --version "$VERSION"; then
+            echo "::error::'$VERSION' is not a valid SemVer 2.0.0 version. Give it without the leading v, e.g. 0.2.0 or 0.2.0-rc.1."
             exit 1
           fi
 
